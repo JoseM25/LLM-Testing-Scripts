@@ -28,7 +28,7 @@ for prompt_language, split in language_splits:
         for n in range(N):
             response = client.responses.create(
                 model=MODEL,
-                reasoning={"effort": "high"},
+                reasoning={"effort": "medium"},
                 instructions="You are a Python coding assistant. Write only code (no comments or extra text).",
                 input=prompt_text,
             )
