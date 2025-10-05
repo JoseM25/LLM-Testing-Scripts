@@ -25,23 +25,23 @@ Testing Scripts made for the research titled: English or Spanish prompts: Effect
 
    * **Activate the Virtual Environment**:
 
-    * **Command Prompt (cmd)**:
+      * **Command Prompt (cmd)**:
 
-      ```bash
-      llm_scripts_venv\Scripts\activate.bat 
-      ```
+        ```bash
+        llm_scripts_venv\Scripts\activate.bat 
+        ```
 
-    * **PowerShell**:
+      * **PowerShell**:
 
-      ```powershell
-      llm_scripts_venv\Scripts\activate.ps1
-      ```
+        ```powershell
+        llm_scripts_venv\Scripts\activate.ps1
+        ```
 
-    * **Unix-like terminals**:
+      * **Unix-like terminals**:
 
-      ```bash
-      source llm_scripts_venv/Scripts/activate
-      ```
+        ```bash
+        source llm_scripts_venv/Scripts/activate
+        ```
 
    **Note:** To deactivate the virtual environment when you're done, simply type `deactivate` in your terminal.
 
