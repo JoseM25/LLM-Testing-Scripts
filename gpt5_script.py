@@ -25,20 +25,21 @@ for prompt_language, split in language_splits:
         prompt_id = problem["task_id"]
         prompt_text = problem["prompt"]
 
-        for n in range(N):
+        for _ in range(N):
             response = client.responses.create(
                 model=MODEL,
                 reasoning={"effort": "medium"},
-                instructions="You are a Python coding assistant. Write only code (no comments or extra text).",
+                instructions="You are a Python coding assistant. "
+                "Write only code (no comments or extra text).",
                 input=prompt_text,
             )
 
-            CODE = response.output_text
+            code = response.output_text
             samples.append(
                 {
                     "task_id": prompt_id,
                     "language": "python",
-                    "completion": CODE,
+                    "completion": code,
                     "natural_language": prompt_language,
                 }
             )
