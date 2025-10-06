@@ -6,7 +6,7 @@ from mxeval.evaluation import evaluate_functional_correctness as eval_fc
 # Configuration
 SAMPLES_FILE = "python_chinese_generated_samples.jsonl"
 PROBLEM_FILE = "data/python/Chinese.jsonl"
-K = 10
+K = [1, 10, 100]
 TIMEOUT_SEC = 15
 N_WORKERS = 8
 CSV_OUT = "results.csv"
@@ -33,20 +33,24 @@ def main():
         "harness": HARNESS,
     }
 
-    key = f"pass@{K}"
-    row[key] = metrics.get(key, "")
+    metric_keys = []
+    for k in K:
+        key = f"pass@{k}"
+        row[key] = metrics.get(key, "")
+        metric_keys.append(key)
 
-    fieldnames = ["timestamp", "samples_file", "harness"] + [f"pass@{K}"]
+    # write CSV
+    fieldnames = ["timestamp", "samples_file", "harness"] + metric_keys
     write_header = not Path(CSV_OUT).exists()
-
     with open(CSV_OUT, "a", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=fieldnames)
         if write_header:
             w.writeheader()
         w.writerow(row)
 
+    # print a compact summary
     print(f"OK → {CSV_OUT}")
-    print(" ".join([f"{K}={row.get(f'pass@{K}', '')}"]))
+    print(" ".join([f"{key}={row.get(key, '')}" for key in metric_keys]))
 
 
 if __name__ == "__main__":
