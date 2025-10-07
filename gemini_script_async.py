@@ -6,6 +6,7 @@ from mxeval.data import write_jsonl
 
 API_KEY = "your_gemini_api_key_here"
 languages = ("English", "Spanish")
+client = genai.Client(api_key=API_KEY)
 N = 20
 MODEL = "gemini-2.5-pro"
 
@@ -23,7 +24,7 @@ async def generate_problem_samples(problem, prompt_language, semaphore):
     prompt_text = problem["prompt"]
 
     async with semaphore:
-        response = await client.generate_content(
+        response = await client.aio.models.generate_content(
             model = MODEL,
             content = prompt_text,
             config = instructions
@@ -39,18 +40,17 @@ async def generate_problem_samples(problem, prompt_language, semaphore):
     }
 
 async def main():
-    async with genai.Client(api_key=API_KEY).aio as client: 
-        semaphore = asyncio.Semaphore(8)
-        tasks = []
-        for prompt_language, split in language_splits:
-            for problem in split:
-                for _ in range(N):
-                    tasks.append(
-                        generate_problem_samples(problem, prompt_language, semaphore)
-                    )
-        samples = await asyncio.gather(*tasks)
-        write_jsonl("gemini_samples.jsonl", samples)
-        print(f"Saved {len(samples)} samples to gemini_samples.jsonl")
+    semaphore = asyncio.Semaphore(8)
+    tasks = []
+    for prompt_language, split in language_splits:
+        for problem in split:
+            for _ in range(N):
+                tasks.append(
+                    generate_problem_samples(problem, prompt_language, semaphore)
+                )
+    samples = await asyncio.gather(*tasks)
+    write_jsonl("gemini_samples.jsonl", samples)
+    print(f"Saved {len(samples)} samples to gemini_samples.jsonl")
 
 if __name__ == "__main__":
     asyncio.run(main())
