@@ -4,8 +4,8 @@ from datetime import datetime
 from mxeval.evaluation import evaluate_functional_correctness as eval_fc
 
 # Configuration
-SAMPLES_FILE = "python_chinese_generated_samples.jsonl"
-PROBLEM_FILE = "data/python/Chinese.jsonl"
+SAMPLES_FILE = "deepseek_samples.jsonl"
+PROBLEM_FILE = "data/python/English.jsonl"
 K = 1
 TIMEOUT_SEC = 15
 N_WORKERS = 8
