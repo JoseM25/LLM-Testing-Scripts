@@ -39,6 +39,33 @@ SUPPORTED_LANGUAGES = [
     "typescript",
 ]
 
+HEADER_PATTERNS = {
+    "python": r"(def\s+{name}\s*\([^)]*\):\s*\n)",
+    "java": r"([^\n]*\b{name}\s*\([^)]*\)\s*\{\s*\n?)",
+    "javascript": r"((?:function\s+|const\s+{name}\s*=\s*\()|{name}\s*\([^)]*\)\s*\{)",
+    "typescript": r"((?:function\s+|const\s+{name}\s*=\s*\()|{name}\s*\([^)]*\)\s*\{)",
+    "csharp": r"([^\n]*\b{name}\s*\([^)]*\)\s*\{\s*\n?)",
+    "go": r"(\bfunc\s+{name}\s*\([^)]*\)\s*\{\s*\n?)",
+    "kotlin": r"(\bfun\s+{name}\s*\([^)]*\)\s*\{\s*\n?)",
+    "php": r"(\bfunction\s+{name}\s*\([^)]*\)\s*\{\s*\n?)",
+    "ruby": r"(\bdef\s+{name}\b[^\n]*\n)",
+    "scala": r"(\bdef\s+{name}\s*\([^)]*\)\s*=\s*\{\s*\n?)",
+    "swift": r"(\bfunc\s+{name}\s*\([^)]*\)\s*\{\s*\n?)",
+    "perl": r"(\bsub\s+{name}\b[^\n]*\n)",
+}
+
+
+def drop_repeated_header(raw, programming_lang, entry_point):
+    code = strip_code_fences(raw)
+    pat = HEADER_PATTERNS.get(programming_lang, "")
+    if pat:
+        pat = pat.replace("{name}", re.escape(entry_point))
+        m = re.search(pat, code, flags=re.I | re.S)
+        if m:
+            return code[m.end() :].lstrip()
+    return code
+
+
 # Validate programming language
 if PROGRAMMING_LANGUAGE not in SUPPORTED_LANGUAGES:
     raise ValueError(
@@ -90,7 +117,9 @@ async def generate_problem_samples(problem, prompt_language, semaphore):
                     model=MODEL,
                     contents=prompt_text,
                     config=types.GenerateContentConfig(
-                        system_instruction="You are a Python coding assistant. Write only code (no comments or extra text)."
+                        system_instruction=f"You are a {PROGRAMMING_LANGUAGE} coding assistant. "
+                        "Continue the function BODY from the given prefix. "
+                        "Do NOT repeat the signature, imports, or add comments. "
                     ),
                 )
                 break  # If successful, exit the retry loop
@@ -121,7 +150,7 @@ async def generate_problem_samples(problem, prompt_language, semaphore):
     code = response.text
     if not code:
         raise ValueError(f"Empty response for {prompt_id}")
-    code = strip_code_fences(code)
+    code = drop_repeated_header(code, PROGRAMMING_LANGUAGE, problem["entry_point"])
 
     return {
         "task_id": prompt_id,
