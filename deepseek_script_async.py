@@ -20,7 +20,7 @@ API_KEY = os.getenv("DEEPSEEK_API_KEY")
 client = AsyncOpenAI(
     api_key=API_KEY, base_url="https://api.deepseek.com/v1"  # Deepseek API endpoint
 )
-PROGRAMMING_LANGUAGE = "python"
+PROGRAMMING_LANGUAGE = "java"
 # Natural Languages to Evaluate
 NATURAL_LANGUAGES = ("English", "Spanish")
 # Number of samples per prompt
@@ -29,7 +29,20 @@ N = 1
 MODEL = "deepseek-reasoner"
 
 # Supported programming languages
-SUPPORTED_LANGUAGES = ["csharp", "go", "java", "javascript", "kotlin", "perl", "php", "python", "ruby", "scala", "swift", "typescript"]
+SUPPORTED_LANGUAGES = [
+    "csharp",
+    "go",
+    "java",
+    "javascript",
+    "kotlin",
+    "perl",
+    "php",
+    "python",
+    "ruby",
+    "scala",
+    "swift",
+    "typescript",
+]
 
 # Validate programming language
 if PROGRAMMING_LANGUAGE not in SUPPORTED_LANGUAGES:
@@ -38,12 +51,13 @@ if PROGRAMMING_LANGUAGE not in SUPPORTED_LANGUAGES:
         f"Supported languages: {', '.join(SUPPORTED_LANGUAGES)}"
     )
 
+
 # Load HumanEval-XL data files
 def get_lang_urls(prog_lang, natural_langs):
     return {
-        nat_lang: f"data/{prog_lang}/{nat_lang}.jsonl"
-        for nat_lang in natural_langs
+        nat_lang: f"data/{prog_lang}/{nat_lang}.jsonl" for nat_lang in natural_langs
     }
+
 
 # Load HumanEval-XL for Python. This returns a dict of natural-language splits
 LANG_URLS = get_lang_urls(PROGRAMMING_LANGUAGE, NATURAL_LANGUAGES)
@@ -55,7 +69,9 @@ def load_split(lang):
 
 
 # Load all language splits
-language_splits = [(lang_name, load_split(lang_name)) for lang_name in NATURAL_LANGUAGES]
+language_splits = [
+    (lang_name, load_split(lang_name)) for lang_name in NATURAL_LANGUAGES
+]
 
 
 # Strip Markdown-style code fences if present
