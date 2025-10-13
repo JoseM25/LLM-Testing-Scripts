@@ -6,7 +6,7 @@ from collections import Counter
 from mxeval.evaluation import evaluate_functional_correctness as eval_fc
 
 # Configuration
-SAMPLES_FILE = "deepseek_samples.jsonl"
+SAMPLES_FILE = "gpt5_samples.jsonl"
 PROBLEM_FILE = "data/python/Spanish.jsonl"
 K = 10
 TIMEOUT_SEC = 15
