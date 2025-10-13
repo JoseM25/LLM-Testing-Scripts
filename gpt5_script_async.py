@@ -54,8 +54,6 @@ async def generate_problem_samples(problem, prompt_language, semaphore):
     prompt_id = problem["task_id"]
     prompt_text = problem["prompt"]
 
-    print(f"Generating for {prompt_id} in {prompt_language}")
-
     async with semaphore:
         max_retries = 3
         for attempt in range(max_retries):
