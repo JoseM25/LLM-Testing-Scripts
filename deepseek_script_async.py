@@ -186,7 +186,7 @@ async def main():
     samples = await tqdm_asyncio.gather(
         *tasks, desc="Generating samples", total=len(tasks)
     )
-    output_file = f"{MODEL}_{PROGRAMMING_LANGUAGE}_samples.jsonl"
+    output_file = f"results/samples/{MODEL}_{PROGRAMMING_LANGUAGE}_samples.jsonl"
     write_jsonl(output_file, samples)
     print(f"Saved {len(samples)} samples to {output_file}")
 

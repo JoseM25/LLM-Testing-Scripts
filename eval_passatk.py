@@ -11,7 +11,7 @@ PROBLEM_FILE = "data/java/Spanish.jsonl"
 K = 1
 TIMEOUT_SEC = 15
 N_WORKERS = 8
-CSV_OUT = "results.csv"
+CSV_OUT = "results/results.csv"
 
 
 def get_samples_metadata(samples_file):

@@ -178,7 +178,7 @@ async def main():
     # Close the aio client session
     await client.aio.aclose()
 
-    output_file = f"{MODEL}_{PROGRAMMING_LANGUAGE}_samples.jsonl"
+    output_file = f"results/samples/{MODEL}_{PROGRAMMING_LANGUAGE}_samples.jsonl"
     write_jsonl(output_file, samples)
     print(f"Saved {len(samples)} samples to {output_file}")
 
