@@ -50,8 +50,6 @@ async def generate_problem_samples(problem, prompt_language, semaphore):
     prompt_id = problem["task_id"]
     prompt_text = problem["prompt"]
 
-    print(f"Generating for {prompt_id} in {prompt_language}")
-
     async with semaphore:
         max_retries = 3
         for attempt in range(max_retries):
@@ -60,8 +58,7 @@ async def generate_problem_samples(problem, prompt_language, semaphore):
                     model=MODEL,
                     contents=prompt_text,
                     config=types.GenerateContentConfig(
-                        system_instruction="You are a Python coding assistant. "
-                        "Write only code (no comments or extra text)."
+                        system_instruction="You are a Python coding assistant. Write only code (no comments or extra text)."
                     ),
                 )
                 break  # If successful, exit the retry loop
@@ -113,6 +110,10 @@ async def main():
     samples = await tqdm_asyncio.gather(
         *tasks, desc="Generating samples", total=len(tasks)
     )
+
+    # Close the aio client session
+    await client.aio.close()
+
     write_jsonl("gemini_samples.jsonl", samples)
     print(f"Saved {len(samples)} samples to gemini_samples.jsonl")
 

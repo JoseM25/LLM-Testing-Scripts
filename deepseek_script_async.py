@@ -10,6 +10,7 @@ from openai import (
     APITimeoutError,
 )
 from datasets import load_dataset
+from tqdm.asyncio import tqdm_asyncio
 from mxeval.data import write_jsonl
 
 load_dotenv()  # Load environment variables from .env file if present
@@ -55,8 +56,6 @@ async def generate_problem_samples(problem, prompt_language, semaphore):
     prompt_id = problem["task_id"]
     prompt_text = problem["prompt"]
 
-    print(f"Generating for {prompt_id} in {prompt_language}")
-
     async with semaphore:
         max_retries = 3
         for attempt in range(max_retries):
@@ -66,8 +65,7 @@ async def generate_problem_samples(problem, prompt_language, semaphore):
                     messages=[
                         {
                             "role": "system",
-                            "content": "You are a Python coding assistant."
-                            " Write only code (no comments or extra text).",
+                            "content": "You are a Python coding assistant. Write only code (no comments or extra text).",
                         },
                         {"role": "user", "content": prompt_text},
                     ],
@@ -97,6 +95,8 @@ async def generate_problem_samples(problem, prompt_language, semaphore):
                 }
 
     code = response.choices[0].message.content
+    if not code:
+        raise ValueError(f"Empty response for {prompt_id}")
     code = strip_code_fences(code)
     return {
         "task_id": prompt_id,
@@ -116,7 +116,9 @@ async def main():
                 tasks.append(
                     generate_problem_samples(problem, prompt_language, semaphore)
                 )
-    samples = await asyncio.gather(*tasks)
+    samples = await tqdm_asyncio.gather(
+        *tasks, desc="Generating samples", total=len(tasks)
+    )
     write_jsonl("deepseek_samples.jsonl", samples)
     print(f"Saved {len(samples)} samples to deepseek_samples.jsonl")
 

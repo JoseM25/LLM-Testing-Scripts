@@ -61,8 +61,7 @@ async def generate_problem_samples(problem, prompt_language, semaphore):
                 # Call the OpenAI API
                 response = await client.responses.create(
                     model=MODEL,
-                    instructions="You are a Python coding assistant. "
-                    "Write only code (no comments or extra text).",
+                    instructions="You are a Python coding assistant. Write only code (no comments or extra text).",
                     input=prompt_text,
                 )
                 break  # If successful, exit the retry loop
