@@ -3,22 +3,35 @@ from google.genai import types
 import asyncio
 from datasets import load_dataset
 from mxeval.data import write_jsonl
+import re
 
-API_KEY = "your_gemini_api_key_here"
+API_KEY = ""
 languages = ("English", "Spanish")
 client = genai.Client(api_key=API_KEY)
-N = 20
+N = 1
 MODEL = "gemini-2.5-pro"
 
-dataset = load_dataset(
-    "floatai/HumanEval-XL", "python", download_mode="force_redownload"
-)
+LANG_URLS = {
+    "English": "data/python/English.jsonl",
+    "Spanish": "data/python/Spanish.jsonl",
+}
 
-language_splits = [(lang_name, dataset[lang_name]) for lang_name in languages]
+def load_split(lang):
+    return load_dataset("json", data_files=LANG_URLS[lang], split="train")
+
+language_splits = [(lang_name, load_split(lang_name).select(range(4))) for lang_name in languages]
+
+
 
 instructions = types.GenerateContentConfig(
     system_instruction="You are a Python coding assistant. Write only code (no comments or extra text).",
 )
+
+_code_fence_re = re.compile(r"```(?:python)?\s*(.*?)```", re.S | re.I)
+def strip_code_fences(s: str) -> str:
+    m = _code_fence_re.search(s or "")
+    return (m.group(1) if m else s).strip()
+
 async def generate_problem_samples(problem, prompt_language, semaphore):
     prompt_id = problem["task_id"]
     prompt_text = problem["prompt"]
@@ -26,11 +39,11 @@ async def generate_problem_samples(problem, prompt_language, semaphore):
     async with semaphore:
         response = await client.aio.models.generate_content(
             model = MODEL,
-            content = prompt_text,
+            contents = prompt_text,
             config = instructions
         )
     
-    code = response.text
+    code = strip_code_fences(response.text)
 
     return {
         "task_id": prompt_id,
@@ -54,4 +67,3 @@ async def main():
 
 if __name__ == "__main__":
     asyncio.run(main())
-
