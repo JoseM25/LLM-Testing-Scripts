@@ -2,3 +2,5 @@ openai
 datasets
 -e mxeval
 google-genai
+python-dotenv
+tqdm

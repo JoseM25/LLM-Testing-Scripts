@@ -1,11 +1,22 @@
 import asyncio
-from openai import AsyncOpenAI
-from datasets import load_dataset
-from mxeval.data import write_jsonl
+import os
 import re
+from dotenv import load_dotenv
+from openai import (
+    AsyncOpenAI,
+    APIError,
+    APIConnectionError,
+    RateLimitError,
+    APITimeoutError,
+)
+from datasets import load_dataset
+from tqdm.asyncio import tqdm_asyncio
+from mxeval.data import write_jsonl
+
+load_dotenv()  # Load environment variables from .env file if present
 
 # User data (customizable)
-API_KEY = "your_openai_api_key_here"
+API_KEY = os.getenv("OPENAI_API_KEY")
 client = AsyncOpenAI(api_key=API_KEY)
 # Languages to Evaluate
 languages = ("English", "Spanish")
@@ -26,9 +37,11 @@ def load_split(lang):
     return load_dataset("json", data_files=LANG_URLS[lang], split="train")
 
 
+# Load all language splits
 language_splits = [(lang_name, load_split(lang_name)) for lang_name in languages]
 
 
+# Strip Markdown-style code fences if present
 def strip_code_fences(code):
     match = re.search(r"```(?:python)?\s*(.*?)```", code, flags=re.S | re.I)
     if match:
@@ -36,6 +49,7 @@ def strip_code_fences(code):
     return code.strip()
 
 
+# Generate API calls asynchronously with retries
 async def generate_problem_samples(problem, prompt_language, semaphore):
     prompt_id = problem["task_id"]
     prompt_text = problem["prompt"]
@@ -43,15 +57,44 @@ async def generate_problem_samples(problem, prompt_language, semaphore):
     print(f"Generating for {prompt_id} in {prompt_language}")
 
     async with semaphore:
-        response = await client.responses.create(
-            model=MODEL,
-            reasoning={"effort": "medium"},
-            instructions="You are a Python coding assistant. "
-            "Write only code (no comments or extra text).",
-            input=prompt_text,
-        )
+        max_retries = 3
+        for attempt in range(max_retries):
+            try:
+                # Call the OpenAI API
+                response = await client.responses.create(
+                    model=MODEL,
+                    instructions="You are a Python coding assistant. "
+                    "Write only code (no comments or extra text).",
+                    input=prompt_text,
+                )
+                break  # If successful, exit the retry loop
+            # Retryable errors
+            except (APIConnectionError, APITimeoutError, RateLimitError) as e:
+                print(
+                    f"Error on attempt {attempt + 1}/{max_retries} for {prompt_id}: {e}"
+                )
+                if attempt == max_retries - 1:
+                    return {
+                        "task_id": prompt_id,
+                        "language": "python",
+                        "completion": f"# ERROR: {str(e)}",
+                        "natural_language": prompt_language,
+                    }
+                await asyncio.sleep(2**attempt)  # Exponential backoff
+            # Non-retryable errors
+            except APIError as e:
+                print(f"API Error for {prompt_id}: {e}")
+                return {
+                    "task_id": prompt_id,
+                    "language": "python",
+                    "completion": f"# ERROR: {str(e)}",
+                    "natural_language": prompt_language,
+                }
 
     code = response.output_text
+    if not code:
+        raise ValueError(f"Empty response for {prompt_id}")
+    code = strip_code_fences(code)
     return {
         "task_id": prompt_id,
         "language": "python",
@@ -70,7 +113,9 @@ async def main():
                 tasks.append(
                     generate_problem_samples(problem, prompt_language, semaphore)
                 )
-    samples = await asyncio.gather(*tasks)
+    samples = await tqdm_asyncio.gather(
+        *tasks, desc="Generating samples", total=len(tasks)
+    )
     write_jsonl("gpt5_samples.jsonl", samples)
     print(f"Saved {len(samples)} samples to gpt5_samples.jsonl")
 
