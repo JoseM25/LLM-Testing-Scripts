@@ -15,17 +15,32 @@ load_dotenv()  # Load environment variables from .env file if present
 # User data (customizable)
 API_KEY = os.getenv("GOOGLE_API_KEY")
 client = genai.Client(api_key=API_KEY)
-# Languages to Evaluate
-languages = ("English", "Spanish")
+PROGRAMMING_LANGUAGE = "python"
+# Natural Languages to Evaluate
+NATURAL_LANGUAGES = ("English", "Spanish")
 # Number of samples per prompt
-N = 20
+N = 1
 # Model to use
 MODEL = "gemini-2.5-pro"
 
-LANG_URLS = {
-    "English": "data/python/English.jsonl",
-    "Spanish": "data/python/Spanish.jsonl",
-}
+# Supported programming languages
+SUPPORTED_LANGUAGES = ["csharp", "go", "java", "javascript", "kotlin", "perl", "php", "python", "ruby", "scala", "swift", "typescript"]
+
+# Validate programming language
+if PROGRAMMING_LANGUAGE not in SUPPORTED_LANGUAGES:
+    raise ValueError(
+        f"Unsupported programming language: '{PROGRAMMING_LANGUAGE}'. "
+        f"Supported languages: {', '.join(SUPPORTED_LANGUAGES)}"
+    )
+
+# Load HumanEval-XL data files
+def get_lang_urls(prog_lang, natural_langs):
+    return {
+        nat_lang: f"data/{prog_lang}/{nat_lang}.jsonl"
+        for nat_lang in natural_langs
+    }
+
+LANG_URLS = get_lang_urls(PROGRAMMING_LANGUAGE, NATURAL_LANGUAGES)
 
 
 def load_split(lang):
@@ -34,12 +49,13 @@ def load_split(lang):
 
 
 # Load all language splits
-language_splits = [(lang_name, load_split(lang_name)) for lang_name in languages]
+language_splits = [(lang_name, load_split(lang_name)) for lang_name in NATURAL_LANGUAGES]
 
 
 # Strip Markdown-style code fences if present
 def strip_code_fences(code):
-    match = re.search(r"```(?:python)?\s*(.*?)```", code, flags=re.S | re.I)
+    pattern = rf"```(?:{PROGRAMMING_LANGUAGE})?\s*(.*?)```"
+    match = re.search(pattern, code, flags=re.S | re.I)
     if match:
         return match.group(1).strip()
     return code.strip()
@@ -70,18 +86,20 @@ async def generate_problem_samples(problem, prompt_language, semaphore):
                 if attempt == max_retries - 1:
                     return {
                         "task_id": prompt_id,
-                        "language": "python",
+                        "language": PROGRAMMING_LANGUAGE,
                         "completion": f"# ERROR: {str(e)}",
                         "natural_language": prompt_language,
+                        "model": MODEL,
                     }
                 await asyncio.sleep(2**attempt)  # Exponential backoff
             except errors.APIError as e:
                 print(f"Non-retryable API error for {prompt_id}: {e}")
                 return {
                     "task_id": prompt_id,
-                    "language": "python",
+                    "language": PROGRAMMING_LANGUAGE,
                     "completion": f"# ERROR: {str(e)}",
                     "natural_language": prompt_language,
+                    "model": MODEL,
                 }
 
     code = response.text
@@ -91,9 +109,10 @@ async def generate_problem_samples(problem, prompt_language, semaphore):
 
     return {
         "task_id": prompt_id,
-        "language": "python",
+        "language": PROGRAMMING_LANGUAGE,
         "completion": code,
         "natural_language": prompt_language,
+        "model": MODEL,
     }
 
 
@@ -112,10 +131,11 @@ async def main():
     )
 
     # Close the aio client session
-    await client.aio.close()
+    await client.aio.aclose()
 
-    write_jsonl("gemini_samples.jsonl", samples)
-    print(f"Saved {len(samples)} samples to gemini_samples.jsonl")
+    output_file = f"{MODEL}_{PROGRAMMING_LANGUAGE}_samples.jsonl"
+    write_jsonl(output_file, samples)
+    print(f"Saved {len(samples)} samples to {output_file}")
 
 
 if __name__ == "__main__":
