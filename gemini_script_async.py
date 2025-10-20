@@ -178,9 +178,19 @@ async def main():
     # Close the aio client session
     await client.aio.aclose()
 
-    output_file = f"results/samples/{MODEL}_{PROGRAMMING_LANGUAGE}_samples.jsonl"
-    write_jsonl(output_file, samples)
-    print(f"Saved {len(samples)} samples to {output_file}")
+    os.makedirs("results/samples", exist_ok=True)
+    samples_by_language = {lang: [] for lang in NATURAL_LANGUAGES}
+    for sample in samples:
+        samples_by_language.setdefault(sample["natural_language"], []).append(sample)
+    for prompt_language in NATURAL_LANGUAGES:
+        lang_samples = samples_by_language.get(prompt_language, [])
+        output_file = (
+            f"results/samples/"
+            f"{MODEL}_{PROGRAMMING_LANGUAGE}_{prompt_language}_samples.jsonl"
+        )
+        write_jsonl(output_file, lang_samples)
+        print(f"Saved {len(lang_samples)} samples to {output_file}")
+    print(f"Total samples generated: {len(samples)}")
 
 
 if __name__ == "__main__":
