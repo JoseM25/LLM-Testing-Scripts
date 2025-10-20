@@ -1,22 +1,20 @@
 import asyncio
-from openai import (
-    AsyncOpenAI,
-    APIError,
-    APIConnectionError,
-    RateLimitError,
-    APITimeoutError,
-)
-from tqdm.asyncio import tqdm_asyncio
 from dotenv import load_dotenv
+from google import genai
+from google.genai import types
+from google.genai import errors
+from tqdm.asyncio import tqdm_asyncio
+
 import utils
 
-load_dotenv()
+
+load_dotenv()  # Load environment variables from .env file if present
 
 # User data (customizable)
-API_KEY = utils.os.getenv("OPENAI_API_KEY")
-client = AsyncOpenAI(api_key=API_KEY)
+API_KEY = utils.os.getenv("GOOGLE_API_KEY")
+client = genai.Client(api_key=API_KEY)
 PROGRAMMING_LANGUAGE = "java"
-# Languages to Evaluate
+# Natural Languages to Evaluate
 NATURAL_LANGUAGES = ("English", "Spanish")
 # Hard-coded system prompts per natural language
 SYSTEM_PROMPTS = {
@@ -36,9 +34,10 @@ SYSTEM_PROMPTS = {
 # Number of samples per prompt
 N = 1
 # Model to use
-MODEL = "gpt-5"
+MODEL = "gemini-2.5-pro"
 # Number of problems to use from each natural-language split (None means all)
 PROBLEM_LIMIT = 4
+
 
 # Validate programming language
 utils.validate_language(PROGRAMMING_LANGUAGE)
@@ -66,17 +65,18 @@ async def generate_problem_samples(problem, prompt_language, semaphore):
         max_retries = 3
         for attempt in range(max_retries):
             try:
-                # Call the OpenAI API
-                response = await client.responses.create(
+                response = await client.aio.models.generate_content(
                     model=MODEL,
-                    instructions=system_prompt,
-                    input=prompt_text,
+                    contents=prompt_text,
+                    config=types.GenerateContentConfig(
+                        system_instruction=system_prompt,
+                    ),
                 )
                 break  # If successful, exit the retry loop
-            # Retryable errors
-            except (APIConnectionError, APITimeoutError, RateLimitError) as e:
+            # Retryable errors (rate limits, network issues, server errors)
+            except (errors.ClientError, errors.ServerError) as e:
                 print(
-                    f"Error on attempt {attempt + 1}/{max_retries} for {prompt_id}: {e}"
+                    f"Retryable error on attempt {attempt + 1}/{max_retries} for {prompt_id}: {e}"
                 )
                 if attempt == max_retries - 1:
                     return {
@@ -87,9 +87,8 @@ async def generate_problem_samples(problem, prompt_language, semaphore):
                         "model": MODEL,
                     }
                 await asyncio.sleep(2**attempt)  # Exponential backoff
-            # Non-retryable errors
-            except APIError as e:
-                print(f"API Error for {prompt_id}: {e}")
+            except errors.APIError as e:
+                print(f"Non-retryable API error for {prompt_id}: {e}")
                 return {
                     "task_id": prompt_id,
                     "language": PROGRAMMING_LANGUAGE,
@@ -98,7 +97,7 @@ async def generate_problem_samples(problem, prompt_language, semaphore):
                     "model": MODEL,
                 }
 
-    code = response.output_text
+    code = response.text
     if not code:
         raise ValueError(f"Empty response for {prompt_id}")
     code = utils.drop_repeated_header(
@@ -139,6 +138,9 @@ async def main():
     samples = await tqdm_asyncio.gather(
         *tasks, desc="Generating samples", total=len(tasks)
     )
+
+    # Close the aio client session
+    await client.aio.aclose()
 
     utils.generate_and_save_samples(
         samples, NATURAL_LANGUAGES, MODEL, PROGRAMMING_LANGUAGE, problem_counts
