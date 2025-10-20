@@ -21,6 +21,19 @@ client = AsyncOpenAI(api_key=API_KEY)
 PROGRAMMING_LANGUAGE = "java"
 # Languages to Evaluate
 NATURAL_LANGUAGES = ("English", "Spanish")
+# Hard-coded system prompts per natural language
+SYSTEM_PROMPTS = {
+    "English": (
+        "You are a {programming_language} coding assistant. "
+        "Continue the function BODY from the given prefix. "
+        "Do NOT repeat the signature, imports, or add comments."
+    ),
+    "Spanish": (
+        "Eres un asistente de codificación en {programming_language}. "
+        "Continúa el CUERPO de la función desde el prefijo proporcionado. "
+        "NO repitas la firma, los imports ni agregues comentarios."
+    ),
+}
 # Number of samples per prompt
 N = 1
 # Model to use
@@ -89,6 +102,10 @@ def get_lang_urls(prog_lang, natural_langs):
 # Load HumanEval-XL for Python. This returns a dict of natural-language splits
 LANG_URLS = get_lang_urls(PROGRAMMING_LANGUAGE, NATURAL_LANGUAGES)
 
+for nat_lang in NATURAL_LANGUAGES:
+    if nat_lang not in SYSTEM_PROMPTS:
+        raise ValueError(f"Missing system prompt for natural language '{nat_lang}'")
+
 
 def load_split(lang):
     # returns a Dataset with features: task_id, prompt, test, entry_point, canonical_solution, ...
@@ -109,6 +126,9 @@ def strip_code_fences(code):
 async def generate_problem_samples(problem, prompt_language, semaphore):
     prompt_id = problem["task_id"]
     prompt_text = problem["prompt"]
+    system_prompt = SYSTEM_PROMPTS[prompt_language].format(
+        programming_language=PROGRAMMING_LANGUAGE
+    )
 
     async with semaphore:
         max_retries = 3
@@ -117,12 +137,7 @@ async def generate_problem_samples(problem, prompt_language, semaphore):
                 # Call the OpenAI API
                 response = await client.responses.create(
                     model=MODEL,
-                    instructions=(
-                        f"You are a {PROGRAMMING_LANGUAGE} coding assistant. "
-                        "Continue the FUNCTION BODY only from the given prefix. "
-                        "Do NOT repeat the signature, imports, or add comments/markdown fences. "
-                        "Output raw code only."
-                    ),
+                    instructions=system_prompt,
                     input=prompt_text,
                 )
                 break  # If successful, exit the retry loop
