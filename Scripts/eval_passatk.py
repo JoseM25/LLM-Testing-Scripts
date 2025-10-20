@@ -7,7 +7,7 @@ from mxeval.evaluation import evaluate_functional_correctness as eval_fc
 from mxeval.data import stream_jsonl
 
 # Configuration
-MODEL = "gpt-5"
+MODEL = "deepseek-reasoner"
 PROGRAMMING_LANGUAGE = "java"
 NATURAL_LANGUAGE = "Spanish"
 SAMPLES_FILE = (
@@ -72,7 +72,7 @@ def load_problem_subset(limit: int):
     return problems
 
 
-def main():
+def calculate_metrics():
     samples_path = Path(SAMPLES_FILE).resolve()
     if not samples_path.exists():
         raise FileNotFoundError(f"Samples file not found: {samples_path}")
@@ -98,6 +98,10 @@ def main():
         or {}
     )
 
+    return metrics, n, natural_language, programming_language, model
+
+
+def write_results_to_csv(metrics, n, natural_language, programming_language, model):
     key = f"pass@{K}"
     # Check if metric is missing (n < k case)
     if key not in metrics or metrics[key] is None or metrics[key] == "":
@@ -138,6 +142,11 @@ def main():
         f"(K={K}, N={n}, Natural_Language={natural_language}, "
         f"Programming_Language={programming_language}, Model={model})"
     )
+
+
+def main():
+    metrics, n, natural_language, programming_language, model = calculate_metrics()
+    write_results_to_csv(metrics, n, natural_language, programming_language, model)
 
 
 if __name__ == "__main__":
