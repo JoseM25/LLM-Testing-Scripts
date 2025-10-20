@@ -1,6 +1,4 @@
 import asyncio
-import os
-import re
 from dotenv import load_dotenv
 from openai import (
     AsyncOpenAI,
@@ -9,14 +7,14 @@ from openai import (
     RateLimitError,
     APITimeoutError,
 )
-from datasets import load_dataset
 from tqdm.asyncio import tqdm_asyncio
-from mxeval.data import write_jsonl
+
+import utils
 
 load_dotenv()  # Load environment variables from .env file if present
 
 # User data (customizable)
-API_KEY = os.getenv("DEEPSEEK_API_KEY")
+API_KEY = utils.os.getenv("DEEPSEEK_API_KEY")
 client = AsyncOpenAI(
     api_key=API_KEY, base_url="https://api.deepseek.com/beta"  # Deepseek API endpoint
 )
@@ -28,11 +26,13 @@ SYSTEM_PROMPTS = {
     "English": (
         "You are a {programming_language} coding assistant. "
         "Continue the function BODY from the given prefix. "
+        "{closing_instruction}"
         "Do NOT repeat the signature, imports, or add comments."
     ),
     "Spanish": (
         "Eres un asistente de codificación en {programming_language}. "
         "Continúa el CUERPO de la función desde el prefijo proporcionado. "
+        "{closing_instruction}"
         "NO repitas la firma, los imports ni agregues comentarios."
     ),
 }
@@ -43,92 +43,28 @@ MODEL = "deepseek-reasoner"
 # Number of problems to use from each natural-language split (None means all)
 PROBLEM_LIMIT = 4
 
-# Supported programming languages
-SUPPORTED_LANGUAGES = [
-    "csharp",
-    "go",
-    "java",
-    "javascript",
-    "kotlin",
-    "perl",
-    "php",
-    "python",
-    "ruby",
-    "scala",
-    "swift",
-    "typescript",
-]
-
-HEADER_PATTERNS = {
-    "python": r"(def\s+{name}\s*\([^)]*\):\s*\n)",
-    "java": r"([^\n]*\b{name}\s*\([^)]*\)\s*\{\s*\n?)",
-    "javascript": r"((?:function\s+|const\s+{name}\s*=\s*\()|{name}\s*\([^)]*\)\s*\{)",
-    "typescript": r"((?:function\s+|const\s+{name}\s*=\s*\()|{name}\s*\([^)]*\)\s*\{)",
-    "csharp": r"([^\n]*\b{name}\s*\([^)]*\)\s*\{\s*\n?)",
-    "go": r"(\bfunc\s+{name}\s*\([^)]*\)\s*\{\s*\n?)",
-    "kotlin": r"(\bfun\s+{name}\s*\([^)]*\)\s*\{\s*\n?)",
-    "php": r"(\bfunction\s+{name}\s*\([^)]*\)\s*\{\s*\n?)",
-    "ruby": r"(\bdef\s+{name}\b[^\n]*\n)",
-    "scala": r"(\bdef\s+{name}\s*\([^)]*\)\s*=\s*\{\s*\n?)",
-    "swift": r"(\bfunc\s+{name}\s*\([^)]*\)\s*\{\s*\n?)",
-    "perl": r"(\bsub\s+{name}\b[^\n]*\n)",
-}
-
-
-def drop_repeated_header(raw, programming_lang, entry_point):
-    code = strip_code_fences(raw)
-    pat = HEADER_PATTERNS.get(programming_lang, "")
-    if pat:
-        pat = pat.replace("{name}", re.escape(entry_point))
-        m = re.search(pat, code, flags=re.I | re.S)
-        if m:
-            return code[m.end() :].lstrip()
-    return code
-
 
 # Validate programming language
-if PROGRAMMING_LANGUAGE not in SUPPORTED_LANGUAGES:
-    raise ValueError(
-        f"Unsupported programming language: '{PROGRAMMING_LANGUAGE}'. "
-        f"Supported languages: {', '.join(SUPPORTED_LANGUAGES)}"
-    )
+utils.validate_language(PROGRAMMING_LANGUAGE)
 
 
 # Load HumanEval-XL data files
-def get_lang_urls(prog_lang, natural_langs):
-    return {
-        nat_lang: f"data/{prog_lang}/{nat_lang}.jsonl" for nat_lang in natural_langs
-    }
+LANG_URLS = utils.get_lang_urls(PROGRAMMING_LANGUAGE, NATURAL_LANGUAGES)
 
-
-# Load HumanEval-XL for Python. This returns a dict of natural-language splits
-LANG_URLS = get_lang_urls(PROGRAMMING_LANGUAGE, NATURAL_LANGUAGES)
-
-for nat_lang in NATURAL_LANGUAGES:
-    if nat_lang not in SYSTEM_PROMPTS:
-        raise ValueError(f"Missing system prompt for natural language '{nat_lang}'")
-
-
-def load_split(lang):
-    # returns a Dataset with features: task_id, prompt, test, entry_point, canonical_solution, ...
-    return load_dataset("json", data_files=LANG_URLS[lang], split="train")
-
-
-# Strip Markdown-style code fences if present
-def strip_code_fences(code):
-    pattern = rf"```(?:{PROGRAMMING_LANGUAGE})?\s*(.*?)```"
-    match = re.search(pattern, code, flags=re.S | re.I)
-    if match:
-        return match.group(1).strip()
-    return code.strip()
+# Validate system prompts
+utils.system_prompt_validation(NATURAL_LANGUAGES, SYSTEM_PROMPTS)
 
 
 # Generate API calls asynchronously with retries
 async def generate_problem_samples(problem, prompt_language, semaphore):
     prompt_id = problem["task_id"]
     prompt_text = problem["prompt"]
+    closing_instruction = ""
+    if PROGRAMMING_LANGUAGE.lower() in utils.BRACE_LANGUAGES:
+        closing_instruction = utils.CLOSING_INSTRUCTIONS.get(prompt_language, "")
     system_prompt = SYSTEM_PROMPTS[prompt_language].format(
-        programming_language=PROGRAMMING_LANGUAGE
+        programming_language=PROGRAMMING_LANGUAGE,
+        closing_instruction=closing_instruction,
     )
 
     async with semaphore:
@@ -178,7 +114,10 @@ async def generate_problem_samples(problem, prompt_language, semaphore):
     code = response.choices[0].message.content
     if not code:
         raise ValueError(f"Empty response for {prompt_id}")
-    code = drop_repeated_header(code, PROGRAMMING_LANGUAGE, problem["entry_point"])
+    code = utils.drop_repeated_header(
+        code, PROGRAMMING_LANGUAGE, problem["entry_point"]
+    )
+    code = utils.ensure_closing_braces(problem["prompt"], code, PROGRAMMING_LANGUAGE)
     return {
         "task_id": prompt_id,
         "language": PROGRAMMING_LANGUAGE,
@@ -198,7 +137,7 @@ async def main():
     problem_counts = {}
 
     for prompt_language in NATURAL_LANGUAGES:
-        split = load_split(prompt_language)
+        split = utils.load_split(prompt_language, LANG_URLS)
         count = 0
         for problem in split:
             if PROBLEM_LIMIT is not None and count >= PROBLEM_LIMIT:
@@ -214,23 +153,9 @@ async def main():
         *tasks, desc="Generating samples", total=len(tasks)
     )
 
-    os.makedirs("results/samples", exist_ok=True)
-    samples_by_language = {}
-    for sample in samples:
-        lang = sample["natural_language"]
-        samples_by_language.setdefault(lang, []).append(sample)
-    for prompt_language in NATURAL_LANGUAGES:
-        lang_samples = samples_by_language.get(prompt_language, [])
-        output_file = (
-            f"results/samples/"
-            f"{MODEL}_{PROGRAMMING_LANGUAGE}_{prompt_language}_samples.jsonl"
-        )
-        write_jsonl(output_file, lang_samples)
-        used_problems = problem_counts.get(prompt_language, 0)
-        print(
-            f"Saved {len(lang_samples)} samples from {used_problems} problems to {output_file}"
-        )
-    print(f"Total samples generated: {len(samples)}")
+    utils.generate_and_save_samples(
+        samples, NATURAL_LANGUAGES, MODEL, PROGRAMMING_LANGUAGE, problem_counts
+    )
 
 
 if __name__ == "__main__":
