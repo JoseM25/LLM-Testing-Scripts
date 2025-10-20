@@ -26,11 +26,13 @@ SYSTEM_PROMPTS = {
     "English": (
         "You are a {programming_language} coding assistant. "
         "Continue the function BODY from the given prefix. "
+        "{closing_instruction}"
         "Do NOT repeat the signature, imports, or add comments."
     ),
     "Spanish": (
         "Eres un asistente de codificación en {programming_language}. "
         "Continúa el CUERPO de la función desde el prefijo proporcionado. "
+        "{closing_instruction}"
         "NO repitas la firma, los imports ni agregues comentarios."
     ),
 }
@@ -56,6 +58,24 @@ SUPPORTED_LANGUAGES = [
     "swift",
     "typescript",
 ]
+
+BRACE_LANGUAGES = {
+    "csharp",
+    "go",
+    "java",
+    "javascript",
+    "kotlin",
+    "perl",
+    "php",
+    "scala",
+    "swift",
+    "typescript",
+}
+
+CLOSING_INSTRUCTIONS = {
+    "English": "Finish by closing any remaining braces for the function and enclosing scopes. ",
+    "Spanish": "Termina cerrando las llaves restantes de la función y de los ámbitos que la contienen. ",
+}
 
 HEADER_PATTERNS = {
     "python": r"(def\s+{name}\s*\([^)]*\):\s*\n)",
@@ -122,12 +142,43 @@ def strip_code_fences(code):
     return code.strip()
 
 
+def collect_unclosed_brace_indents(source):
+    stack = []
+    for line in source.splitlines():
+        indent = line[: len(line) - len(line.lstrip(" \t"))]
+        for char in line:
+            if char == "{":
+                stack.append(indent)
+            elif char == "}":
+                if stack:
+                    stack.pop()
+    return stack
+
+
+def ensure_closing_braces(prompt, code, prog_lang):
+    if prog_lang.lower() not in BRACE_LANGUAGES:
+        return code
+    unclosed = collect_unclosed_brace_indents(prompt + code)
+    if not unclosed:
+        return code
+    trimmed = code.rstrip()
+    if trimmed:
+        trimmed += "\n"
+    for indent in reversed(unclosed):
+        trimmed += f"{indent}}}\n"
+    return trimmed
+
+
 # Generate API calls asynchronously with retries
 async def generate_problem_samples(problem, prompt_language, semaphore):
     prompt_id = problem["task_id"]
     prompt_text = problem["prompt"]
+    closing_instruction = ""
+    if PROGRAMMING_LANGUAGE.lower() in BRACE_LANGUAGES:
+        closing_instruction = CLOSING_INSTRUCTIONS.get(prompt_language, "")
     system_prompt = SYSTEM_PROMPTS[prompt_language].format(
-        programming_language=PROGRAMMING_LANGUAGE
+        programming_language=PROGRAMMING_LANGUAGE,
+        closing_instruction=closing_instruction,
     )
 
     async with semaphore:
@@ -170,6 +221,7 @@ async def generate_problem_samples(problem, prompt_language, semaphore):
     if not code:
         raise ValueError(f"Empty response for {prompt_id}")
     code = drop_repeated_header(code, PROGRAMMING_LANGUAGE, problem["entry_point"])
+    code = ensure_closing_braces(problem["prompt"], code, PROGRAMMING_LANGUAGE)
     return {
         "task_id": prompt_id,
         "language": PROGRAMMING_LANGUAGE,
