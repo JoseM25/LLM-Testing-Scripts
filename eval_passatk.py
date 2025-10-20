@@ -4,23 +4,30 @@ from pathlib import Path
 from datetime import datetime
 from collections import Counter
 from mxeval.evaluation import evaluate_functional_correctness as eval_fc
+from mxeval.data import stream_jsonl
 
 # Configuration
-SAMPLES_FILE = "deepseek-reasoner_java_samples.jsonl"
-PROBLEM_FILE = "data/java/Spanish.jsonl"
+MODEL = "gpt-5"
+PROGRAMMING_LANGUAGE = "java"
+NATURAL_LANGUAGE = "Spanish"
+SAMPLES_FILE = (
+    f"results/samples/{MODEL}_{PROGRAMMING_LANGUAGE}_{NATURAL_LANGUAGE}_samples.jsonl"
+)
+PROBLEM_FILE = f"data/{PROGRAMMING_LANGUAGE}/{NATURAL_LANGUAGE}.jsonl"
 K = 1
 TIMEOUT_SEC = 15
 N_WORKERS = 8
 CSV_OUT = "results/results.csv"
+PROBLEM_LIMIT = 4  # Set to None to use all problems
 
 
-def get_samples_metadata(samples_file):
+def get_samples_metadata():
     natural_languages = []
     programming_languages = []
     models = []
     task_counts = Counter()
 
-    with open(samples_file, "r", encoding="utf-8") as f:
+    with open(SAMPLES_FILE, "r", encoding="utf-8") as f:
         for line in f:
             sample = json.loads(line)
             natural_languages.append(sample.get("natural_language", "Unknown"))
@@ -50,14 +57,34 @@ def get_samples_metadata(samples_file):
     return n, natural_language, programming_language, model
 
 
+def load_problem_subset(limit: int):
+    if limit == 0:
+        raise ValueError("PROBLEM_LIMIT must be greater than zero when set.")
+    problems = {}
+    for idx, problem in enumerate(stream_jsonl(PROBLEM_FILE)):
+        if idx >= limit:
+            break
+        problems[problem["task_id"]] = problem
+    if not problems:
+        raise ValueError(
+            f"No problems loaded from {PROBLEM_FILE}; check PROBLEM_LIMIT and file contents."
+        )
+    return problems
+
+
 def main():
     samples_path = Path(SAMPLES_FILE).resolve()
     if not samples_path.exists():
         raise FileNotFoundError(f"Samples file not found: {samples_path}")
 
+    if PROBLEM_LIMIT is not None and PROBLEM_LIMIT < 0:
+        raise ValueError("PROBLEM_LIMIT must be non-negative")
+
     # Get metadata from samples file
-    n, natural_language, programming_language, model = get_samples_metadata(
-        str(samples_path)
+    n, natural_language, programming_language, model = get_samples_metadata()
+
+    problem_source = (
+        PROBLEM_FILE if PROBLEM_LIMIT is None else load_problem_subset(PROBLEM_LIMIT)
     )
 
     metrics = (
@@ -66,7 +93,7 @@ def main():
             k=[K],
             n_workers=N_WORKERS,
             timeout=TIMEOUT_SEC,
-            problem_file=PROBLEM_FILE,
+            problem_file=problem_source,
         )
         or {}
     )
@@ -107,7 +134,9 @@ def main():
         w.writerow(row)
 
     print(
-        f"OK → {CSV_OUT}  {key}={row[key]} (K={K}, N={n}, Natural_Language={natural_language}, Programming_Language={programming_language}, Model={model})"
+        f"OK → {CSV_OUT}  {key}={row[key]} "
+        f"(K={K}, N={n}, Natural_Language={natural_language}, "
+        f"Programming_Language={programming_language}, Model={model})"
     )
 
 

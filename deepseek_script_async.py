@@ -27,6 +27,8 @@ NATURAL_LANGUAGES = ("English", "Spanish")
 N = 1
 # Model to use
 MODEL = "deepseek-reasoner"
+# Number of problems to use from each natural-language split (None means all)
+PROBLEM_LIMIT = 4
 
 # Supported programming languages
 SUPPORTED_LANGUAGES = [
@@ -93,12 +95,6 @@ LANG_URLS = get_lang_urls(PROGRAMMING_LANGUAGE, NATURAL_LANGUAGES)
 def load_split(lang):
     # returns a Dataset with features: task_id, prompt, test, entry_point, canonical_solution, ...
     return load_dataset("json", data_files=LANG_URLS[lang], split="train")
-
-
-# Load all language splits
-language_splits = [
-    (lang_name, load_split(lang_name)) for lang_name in NATURAL_LANGUAGES
-]
 
 
 # Strip Markdown-style code fences if present
@@ -174,15 +170,27 @@ async def generate_problem_samples(problem, prompt_language, semaphore):
 
 
 async def main():
+    if PROBLEM_LIMIT is not None and PROBLEM_LIMIT < 0:
+        raise ValueError("PROBLEM_LIMIT must be non-negative")
+
     # Limit concurrent requests
     semaphore = asyncio.Semaphore(8)
     tasks = []
-    for prompt_language, split in language_splits:
+    problem_counts = {}
+
+    for prompt_language in NATURAL_LANGUAGES:
+        split = load_split(prompt_language)
+        count = 0
         for problem in split:
+            if PROBLEM_LIMIT is not None and count >= PROBLEM_LIMIT:
+                break
+            count += 1
             for _ in range(N):
                 tasks.append(
                     generate_problem_samples(problem, prompt_language, semaphore)
                 )
+        problem_counts[prompt_language] = count
+
     samples = await tqdm_asyncio.gather(
         *tasks, desc="Generating samples", total=len(tasks)
     )
@@ -199,7 +207,10 @@ async def main():
             f"{MODEL}_{PROGRAMMING_LANGUAGE}_{prompt_language}_samples.jsonl"
         )
         write_jsonl(output_file, lang_samples)
-        print(f"Saved {len(lang_samples)} samples to {output_file}")
+        used_problems = problem_counts.get(prompt_language, 0)
+        print(
+            f"Saved {len(lang_samples)} samples from {used_problems} problems to {output_file}"
+        )
     print(f"Total samples generated: {len(samples)}")
 
 
