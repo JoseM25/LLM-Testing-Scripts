@@ -142,20 +142,6 @@ def drop_repeated_header(raw, programming_language, entry_point):
     return code
 
 
-# Collect indents of unclosed braces in the source code
-def collect_unclosed_brace_indents(source):
-    stack = []
-    for line in source.splitlines():
-        indent = line[: len(line) - len(line.lstrip(" \t"))]
-        for char in line:
-            if char == "{":
-                stack.append(indent)
-            elif char == "}":
-                if stack:
-                    stack.pop()
-    return stack
-
-
 def collect_unclosed_ruby_indents(prompt, code):
     combined_lines = f"{prompt}\n{code}".splitlines()
     token_pattern = re.compile(
@@ -184,13 +170,13 @@ def collect_unclosed_ruby_indents(prompt, code):
     return stack
 
 
-# Balance braces in the completion to match what's needed
+# Balance braces in the completion to match what is needed
 def balance_braces(completion, language):
     if language.lower() not in BRACE_LANGUAGES:
         return completion
 
-    # For Scala/Java/etc, the prompt typically ends with "def functionName(...) = {"
-    # We need to close THAT brace, but not outer object/class braces
+    # For brace languages the prompt ends with "def functionName(...) = {"
+    # Need to close brace, but not outer object/class braces
 
     # Count braces opened in completion body
     completion_open = completion.count("{")
@@ -199,8 +185,7 @@ def balance_braces(completion, language):
     # Balance internal braces first
     internal_balance = completion_open - completion_close
 
-    # Then add ONE more closing brace for the function definition
-    # (the function opened in the prompt that we need to close)
+    # Then add one more closing brace for the function definition
     needed_close = internal_balance + 1
 
     if needed_close > 0:
