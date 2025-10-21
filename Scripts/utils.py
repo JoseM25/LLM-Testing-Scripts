@@ -96,9 +96,43 @@ def strip_code_fences(code, programming_language):
     return code.strip()
 
 
+# Remove example usage and test code from Scala completions
+def clean_scala_completion(code):
+    lines = code.split("\n")
+    cleaned_lines = []
+
+    for line in lines:
+        stripped = line.strip()
+
+        # Stop if we see example usage, test code, or comments about examples
+        if any(
+            keyword in stripped.lower()
+            for keyword in [
+                "// example",
+                "// test",
+                "println(",
+                "print(",
+                "def main(",
+                "// usage",
+                "// sample",
+            ]
+        ):
+            # Stop processing here - everything after is example code
+            break
+
+        cleaned_lines.append(line)
+
+    return "\n".join(cleaned_lines)
+
+
 # Drop repeated function header from solution if present
 def drop_repeated_header(raw, programming_language, entry_point):
     code = strip_code_fences(raw, programming_language)
+
+    # Special handling for Scala to remove example code
+    if programming_language.lower() == "scala":
+        code = clean_scala_completion(code)
+
     pat = HEADER_PATTERNS.get(programming_language.lower())
     if pat:
         pat = pat.replace("{name}", re.escape(entry_point))
@@ -150,19 +184,45 @@ def collect_unclosed_ruby_indents(prompt, code):
     return stack
 
 
+# Balance braces in the completion to match what's needed
+def balance_braces(completion, language):
+    if language.lower() not in BRACE_LANGUAGES:
+        return completion
+
+    # For Scala/Java/etc, the prompt typically ends with "def functionName(...) = {"
+    # We need to close THAT brace, but not outer object/class braces
+
+    # Count braces opened in completion body
+    completion_open = completion.count("{")
+    completion_close = completion.count("}")
+
+    # Balance internal braces first
+    internal_balance = completion_open - completion_close
+
+    # Then add ONE more closing brace for the function definition
+    # (the function opened in the prompt that we need to close)
+    needed_close = internal_balance + 1
+
+    if needed_close > 0:
+        completion = completion.rstrip() + "\n" + ("}\n" * needed_close)
+    elif needed_close < 0:
+        # Too many braces, remove extras
+        braces_to_remove = abs(needed_close)
+        completion = completion.rstrip()
+        while braces_to_remove > 0 and completion.endswith("}"):
+            completion = completion[:-1].rstrip()
+            braces_to_remove -= 1
+        if completion:
+            completion += "\n"
+
+    return completion
+
+
 # Ensure closing braces for brace-based languages
 def ensure_closing_braces(prompt, code, prog_lang):
     lang = prog_lang.lower()
     if lang in BRACE_LANGUAGES:
-        unclosed = collect_unclosed_brace_indents(prompt + code)
-        if not unclosed:
-            return code
-        trimmed = code.rstrip()
-        if trimmed:
-            trimmed += "\n"
-        for indent in reversed(unclosed):
-            trimmed += f"{indent}}}\n"
-        return trimmed
+        return balance_braces(code, lang)
     if lang == "ruby":
         unclosed = collect_unclosed_ruby_indents(prompt, code)
         if not unclosed:

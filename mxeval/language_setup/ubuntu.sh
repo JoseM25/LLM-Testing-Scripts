@@ -7,7 +7,8 @@ echo "setting up C# "
 printf "%100s" " " | tr ' ' '-'
 echo ""
 sudo apt-get update && \
-  sudo apt-get install -y dotnet8
+  sudo apt-get install -y dotnet8 && \
+  sudo apt-get install -y zip
 
 
 cd /usr/local
