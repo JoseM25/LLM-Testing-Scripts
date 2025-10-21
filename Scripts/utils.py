@@ -89,11 +89,17 @@ def load_split(lang, lang_urls):
 # Strip Markdown-style code fences if present
 def strip_code_fences(code, programming_language):
     # Try language-specific fence first, then generic
-    pattern = rf"```(?:{programming_language})?\s*(.*?)```"
-    match = re.search(pattern, code, flags=re.S | re.I)
+    pattern_with_newline = rf"```(?:{programming_language})?\s*\n(.*?)```"
+    match = re.search(pattern_with_newline, code, flags=re.S | re.I)
+    if not match:
+        fallback_pattern = rf"```(?:{programming_language})?\s*(.*?)```"
+        match = re.search(fallback_pattern, code, flags=re.S | re.I)
     if match:
-        return match.group(1).strip()
-    return code.strip()
+        content = match.group(1)
+    else:
+        content = code
+    content = re.sub(r"^\s*(?:\r?\n)+", "", content)
+    return content.rstrip()
 
 
 # Remove example usage and test code from Scala completions
@@ -138,7 +144,9 @@ def drop_repeated_header(raw, programming_language, entry_point):
         pat = pat.replace("{name}", re.escape(entry_point))
         m = re.search(pat, code, flags=re.I | re.S)
         if m:
-            return code[m.end() :].lstrip()
+            body = code[m.end() :]
+            body = re.sub(r"^\s*(?:\r?\n)+", "", body)
+            return body
     return code
 
 
