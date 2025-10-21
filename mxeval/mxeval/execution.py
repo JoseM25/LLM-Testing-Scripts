@@ -18,6 +18,7 @@ import time
 import errno
 from typing import Dict, Optional
 import threading
+
 lock = threading.Lock()
 
 
@@ -244,7 +245,7 @@ def check_correctness_typescript(
         verbose=verbose,
         language="typescript",
         extension=".ts",
-        compile_command_lambda=lambda x: f"npx tsc {x} --target es5 --lib es2016".split(),
+        compile_command_lambda=lambda x: f"tsc {x} --target es5 --lib es2016".split(),
         subprocess_command_lambda=lambda x: ["node", f"{x}.js"],
     )
 
@@ -350,7 +351,8 @@ def check_correctness_csharp(
 
     # extract zip into cs_eval_dir
     subprocess.check_call(
-        f"unzip -q {template_cs_proj_zip} -d {cs_eval_dir}".split(), timeout=int(compilation_timeout)
+        f"unzip -q {template_cs_proj_zip} -d {cs_eval_dir}".split(),
+        timeout=int(compilation_timeout),
     )
 
     passed, message = None, None
@@ -442,11 +444,7 @@ def check_correctness_cpp(
     )
 
 
-def setup_base_path(
-    current_dir,
-    language_dirname,
-    extension
-):
+def setup_base_path(current_dir, language_dirname, extension):
     with lock:
         if not os.path.isdir(os.path.join(current_dir, language_dirname)):
             os.makedirs(os.path.join(current_dir, language_dirname))
@@ -510,7 +508,11 @@ def check_correctness_helper(
                 text=True,
                 cwd=cwd,
             )
-            compiled = compile_result.returncode == 2 if language == "typescript" else compile_result.returncode == 0
+            compiled = (
+                compile_result.returncode == 2
+                if language == "typescript"
+                else compile_result.returncode == 0
+            )
         else:
             compiled = True
 
