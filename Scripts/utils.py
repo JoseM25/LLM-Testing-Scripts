@@ -122,19 +122,58 @@ def collect_unclosed_brace_indents(source):
     return stack
 
 
+def collect_unclosed_ruby_indents(prompt, code):
+    combined_lines = f"{prompt}\n{code}".splitlines()
+    token_pattern = re.compile(
+        r"\b(class|module|def|if|unless|case|begin|while|until|for|do|end)\b"
+    )
+    inline_keywords = {"if", "unless", "while", "until"}
+    block_prefix_chars = {";", "=", ",", "(", "{", "["}
+    stack = []
+    for raw_line in combined_lines:
+        sanitized_line = raw_line.split("#", 1)[0]
+        if not sanitized_line.strip():
+            continue
+        indent = raw_line[: len(raw_line) - len(raw_line.lstrip(" \t"))]
+        for match in token_pattern.finditer(sanitized_line):
+            token = match.group(1)
+            if token == "end":
+                if stack:
+                    stack.pop()
+                continue
+            if token in inline_keywords:
+                prefix = sanitized_line[: match.start()].rstrip()
+                last_char = prefix[-1:] if prefix else ""
+                if prefix and last_char not in block_prefix_chars:
+                    continue
+            stack.append(indent)
+    return stack
+
+
 # Ensure closing braces for brace-based languages
 def ensure_closing_braces(prompt, code, prog_lang):
-    if prog_lang.lower() not in BRACE_LANGUAGES:
-        return code
-    unclosed = collect_unclosed_brace_indents(prompt + code)
-    if not unclosed:
-        return code
-    trimmed = code.rstrip()
-    if trimmed:
-        trimmed += "\n"
-    for indent in reversed(unclosed):
-        trimmed += f"{indent}}}\n"
-    return trimmed
+    lang = prog_lang.lower()
+    if lang in BRACE_LANGUAGES:
+        unclosed = collect_unclosed_brace_indents(prompt + code)
+        if not unclosed:
+            return code
+        trimmed = code.rstrip()
+        if trimmed:
+            trimmed += "\n"
+        for indent in reversed(unclosed):
+            trimmed += f"{indent}}}\n"
+        return trimmed
+    if lang == "ruby":
+        unclosed = collect_unclosed_ruby_indents(prompt, code)
+        if not unclosed:
+            return code
+        trimmed = code.rstrip()
+        if trimmed:
+            trimmed += "\n"
+        for indent in reversed(unclosed):
+            trimmed += f"{indent}end\n"
+        return trimmed
+    return code
 
 
 # Generate and save samples to JSONL files
