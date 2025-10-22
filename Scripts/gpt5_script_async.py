@@ -8,14 +8,14 @@ from openai import (
 )
 from tqdm.asyncio import tqdm_asyncio
 from dotenv import load_dotenv
-import utils as utils
+import utils
 
 load_dotenv()
 
 # User data (customizable)
 API_KEY = utils.os.getenv("OPENAI_API_KEY")
 client = AsyncOpenAI(api_key=API_KEY)
-PROGRAMMING_LANGUAGE = "java"
+PROGRAMMING_LANGUAGE = "scala"
 # Languages to Evaluate
 NATURAL_LANGUAGES = ("English", "Spanish")
 # Hard-coded system prompts per natural language
@@ -38,7 +38,7 @@ N = 1
 # Model to use
 MODEL = "gpt-5"
 # Number of problems to use from each natural-language split (None means all)
-PROBLEM_LIMIT = 4
+PROBLEM_LIMIT = None
 
 # Validate programming language
 utils.validate_language(PROGRAMMING_LANGUAGE)

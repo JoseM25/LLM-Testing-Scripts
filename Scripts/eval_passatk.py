@@ -7,8 +7,8 @@ from mxeval.evaluation import evaluate_functional_correctness as eval_fc
 from mxeval.data import stream_jsonl
 
 # Configuration
-MODEL = "deepseek-reasoner"
-PROGRAMMING_LANGUAGE = "java"
+MODEL = "gpt-5"
+PROGRAMMING_LANGUAGE = "scala"
 NATURAL_LANGUAGE = "Spanish"
 SAMPLES_FILE = (
     f"results/samples/{MODEL}_{PROGRAMMING_LANGUAGE}_{NATURAL_LANGUAGE}_samples.jsonl"
@@ -18,7 +18,7 @@ K = 1
 TIMEOUT_SEC = 15
 N_WORKERS = 8
 CSV_OUT = "results/results.csv"
-PROBLEM_LIMIT = 4  # Set to None to use all problems
+PROBLEM_LIMIT = None  # Set to None to use all problems
 
 
 def get_samples_metadata():

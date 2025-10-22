@@ -13,7 +13,7 @@ load_dotenv()  # Load environment variables from .env file if present
 # User data (customizable)
 API_KEY = utils.os.getenv("GOOGLE_API_KEY")
 client = genai.Client(api_key=API_KEY)
-PROGRAMMING_LANGUAGE = "java"
+PROGRAMMING_LANGUAGE = "scala"
 # Natural Languages to Evaluate
 NATURAL_LANGUAGES = ("English", "Spanish")
 # Hard-coded system prompts per natural language
@@ -36,7 +36,7 @@ N = 1
 # Model to use
 MODEL = "gemini-2.5-pro"
 # Number of problems to use from each natural-language split (None means all)
-PROBLEM_LIMIT = 4
+PROBLEM_LIMIT = None
 
 
 # Validate programming language
@@ -97,12 +97,13 @@ async def generate_problem_samples(problem, prompt_language, semaphore):
                     "model": MODEL,
                 }
 
-    code = response.text
-    if not code:
+    raw_code = utils.extract_completion_text(response)
+    if not raw_code:
         raise ValueError(f"Empty response for {prompt_id}")
     code = utils.drop_repeated_header(
-        code, PROGRAMMING_LANGUAGE, problem["entry_point"]
+        raw_code, PROGRAMMING_LANGUAGE, problem["entry_point"]
     )
+    code = utils.restore_leading_indent(code)
     code = utils.ensure_closing_braces(problem["prompt"], code, PROGRAMMING_LANGUAGE)
     return {
         "task_id": prompt_id,

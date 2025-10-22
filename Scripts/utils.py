@@ -106,6 +106,7 @@ def strip_code_fences(code, programming_language):
 def clean_scala_completion(code):
     lines = code.split("\n")
     cleaned_lines = []
+    open_depth = 1  # Function body opened in prompt
 
     for line in lines:
         stripped = line.strip()
@@ -127,6 +128,9 @@ def clean_scala_completion(code):
             break
 
         cleaned_lines.append(line)
+        open_depth += line.count("{") - line.count("}")
+        if open_depth <= 0:
+            break
 
     return "\n".join(cleaned_lines)
 
@@ -179,22 +183,21 @@ def collect_unclosed_ruby_indents(prompt, code):
 
 
 # Balance braces in the completion to match what is needed
-def balance_braces(completion, language):
+def balance_braces(prompt, completion, language):
     if language.lower() not in BRACE_LANGUAGES:
         return completion
 
     # For brace languages the prompt ends with "def functionName(...) = {"
     # Need to close brace, but not outer object/class braces
 
-    # Count braces opened in completion body
+    # Count net braces from prompt and completion to understand deficit
+    prompt_open = prompt.count("{")
+    prompt_close = prompt.count("}")
     completion_open = completion.count("{")
     completion_close = completion.count("}")
 
-    # Balance internal braces first
-    internal_balance = completion_open - completion_close
-
-    # Then add one more closing brace for the function definition
-    needed_close = internal_balance + 1
+    # Positive needed_close means we must append that many closing braces
+    needed_close = (prompt_open + completion_open) - (prompt_close + completion_close)
 
     if needed_close > 0:
         completion = completion.rstrip() + "\n" + ("}\n" * needed_close)
@@ -214,8 +217,10 @@ def balance_braces(completion, language):
 # Ensure closing braces for brace-based languages
 def ensure_closing_braces(prompt, code, prog_lang):
     lang = prog_lang.lower()
+    if lang == "scala":
+        return code
     if lang in BRACE_LANGUAGES:
-        return balance_braces(code, lang)
+        return balance_braces(prompt, code, lang)
     if lang == "ruby":
         unclosed = collect_unclosed_ruby_indents(prompt, code)
         if not unclosed:
@@ -227,6 +232,58 @@ def ensure_closing_braces(prompt, code, prog_lang):
             trimmed += f"{indent}end\n"
         return trimmed
     return code
+
+
+# Extract completion text without stripping indentation
+def extract_completion_text(response):
+    candidates = getattr(response, "candidates", None)
+    if not candidates:
+        return getattr(response, "text", "")
+
+    first_candidate = candidates[0]
+    content = getattr(first_candidate, "content", None)
+    if not content:
+        return getattr(response, "text", "")
+
+    parts = getattr(content, "parts", None) or []
+    collected = []
+    for part in parts:
+        text = getattr(part, "text", None)
+        if text:
+            collected.append(text)
+
+    if collected:
+        return "".join(collected)
+
+    return getattr(response, "text", "")
+
+
+# Restore leading indentation in the first non-empty line of code
+def restore_leading_indent(code, fallback_indent="    "):
+    ends_with_newline = code.endswith("\n")
+
+    lines = code.splitlines()
+    indent_candidates = []
+    for line in lines:
+        stripped = line.lstrip()
+        if not stripped:
+            continue
+        prefix = line[: len(line) - len(stripped)]
+        if prefix:
+            indent_candidates.append(prefix)
+
+    indent = min(indent_candidates, key=len) if indent_candidates else fallback_indent
+
+    for idx, line in enumerate(lines):
+        if line.strip():
+            existing_prefix_len = len(line) - len(line.lstrip())
+            if existing_prefix_len == 0 and indent:
+                lines[idx] = indent + line.lstrip()
+            break
+    rebuilt = "\n".join(lines)
+    if ends_with_newline:
+        rebuilt += "\n"
+    return rebuilt
 
 
 # Generate and save samples to JSONL files

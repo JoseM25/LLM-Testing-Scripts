@@ -18,7 +18,7 @@ API_KEY = utils.os.getenv("DEEPSEEK_API_KEY")
 client = AsyncOpenAI(
     api_key=API_KEY, base_url="https://api.deepseek.com/beta"  # Deepseek API endpoint
 )
-PROGRAMMING_LANGUAGE = "java"
+PROGRAMMING_LANGUAGE = "scala"
 # Natural Languages to Evaluate
 NATURAL_LANGUAGES = ("English", "Spanish")
 # Hard-coded system prompts per natural language
@@ -41,7 +41,7 @@ N = 1
 # Model to use
 MODEL = "deepseek-reasoner"
 # Number of problems to use from each natural-language split (None means all)
-PROBLEM_LIMIT = 4
+PROBLEM_LIMIT = None
 
 
 # Validate programming language
