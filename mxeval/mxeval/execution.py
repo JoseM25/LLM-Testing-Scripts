@@ -374,7 +374,7 @@ def check_correctness_csharp(
             text=True,
         )
         compiled = compile_result.returncode == 0
-        message = compile_result.stderr
+        message = compile_result.stdout + compile_result.stderr
 
         if compiled:
             compiled_bin = os.path.join(cs_project_path, "bin/Debug/net6.0/eval_csproj")
@@ -621,7 +621,7 @@ def check_correctness(
             except TimeoutException:
                 result.append("timed out")
             except BaseException as e:
-                result.append(f"failed: {e}")
+                result.append(f"failed: {type(e).__name__}: {e}")
 
             # Needed for cleaning up.
             shutil.rmtree = rmtree
