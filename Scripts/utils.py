@@ -154,6 +154,7 @@ def drop_repeated_header(raw, programming_language, entry_point):
     return code
 
 
+# Ruby specific function to collect unclosed indents
 def collect_unclosed_ruby_indents(prompt, code):
     combined_lines = f"{prompt}\n{code}".splitlines()
     token_pattern = re.compile(
@@ -234,7 +235,7 @@ def ensure_closing_braces(prompt, code, prog_lang):
     return code
 
 
-# Extract completion text without stripping indentation
+# Extract completion text without stripping indentation. Raw text (Gemini- only)
 def extract_completion_text(response):
     candidates = getattr(response, "candidates", None)
     if not candidates:
@@ -258,7 +259,7 @@ def extract_completion_text(response):
     return getattr(response, "text", "")
 
 
-# Restore leading indentation in the first non-empty line of code
+# Restore leading indentation in the first non-empty line of code (Gemini - Python Only)
 def restore_leading_indent(code, fallback_indent="    "):
     ends_with_newline = code.endswith("\n")
 
