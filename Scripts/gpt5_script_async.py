@@ -15,30 +15,26 @@ load_dotenv()
 # User data (customizable)
 API_KEY = utils.os.getenv("OPENAI_API_KEY")
 client = AsyncOpenAI(api_key=API_KEY)
-PROGRAMMING_LANGUAGE = "scala"
+PROGRAMMING_LANGUAGE = utils.get_programming_language()
 # Languages to Evaluate
-NATURAL_LANGUAGES = ("English", "Spanish")
+NATURAL_LANGUAGES = utils.get_natural_languages()
 # Hard-coded system prompts per natural language
-SYSTEM_PROMPTS = {
-    "English": (
-        "You are a {programming_language} coding assistant. "
-        "Continue the function BODY from the given prefix. "
-        "{closing_instruction}"
-        "Do NOT repeat the signature, imports, or add comments."
-    ),
-    "Spanish": (
-        "Eres un asistente de codificación en {programming_language}. "
-        "Continúa el CUERPO de la función desde el prefijo proporcionado. "
-        "{closing_instruction}"
-        "NO repitas la firma, los imports ni agregues comentarios."
-    ),
-}
+SYSTEM_PROMPTS = utils.get_system_prompts(PROGRAMMING_LANGUAGE)
 # Number of samples per prompt
 N = 1
 # Model to use
 MODEL = "gpt-5"
 # Number of problems to use from each natural-language split (None means all)
 PROBLEM_LIMIT = None
+# Number of retries for retryable errors
+MAX_RETRIES = 3
+# Exponential backoff base
+BACKOFF_BASE = 2
+# Semaphore limit for concurrent requests
+SEMAPHORE_LIMIT = 8
+# Retryable errors
+RETRYABLE_ERRORS = (APIConnectionError, APITimeoutError, RateLimitError)
+
 
 # Validate programming language
 utils.validate_language(PROGRAMMING_LANGUAGE)
@@ -49,22 +45,31 @@ LANG_URLS = utils.get_lang_urls(PROGRAMMING_LANGUAGE, NATURAL_LANGUAGES)
 # Validate system prompts
 utils.system_prompt_validation(NATURAL_LANGUAGES, SYSTEM_PROMPTS)
 
+# Determine if the programming language uses braces
+USES_BRACES = utils.get_uses_braces(PROGRAMMING_LANGUAGE)
+
+# Prepare closing instructions per language
+CLOSING_INSTRUCTIONS_PER_LANGUAGE = utils.get_closing_instructions(
+    NATURAL_LANGUAGES, USES_BRACES
+)
+
+# Format system prompts with programming language and closing instructions
+FORMATTED_SYSTEM_PROMPTS = utils.get_formatted_system_prompts(
+    NATURAL_LANGUAGES,
+    SYSTEM_PROMPTS,
+    PROGRAMMING_LANGUAGE,
+    CLOSING_INSTRUCTIONS_PER_LANGUAGE,
+)
+
 
 # Generate API calls asynchronously with retries
 async def generate_problem_samples(problem, prompt_language, semaphore):
     prompt_id = problem["task_id"]
     prompt_text = problem["prompt"]
-    closing_instruction = ""
-    if PROGRAMMING_LANGUAGE.lower() in utils.BRACE_LANGUAGES:
-        closing_instruction = utils.CLOSING_INSTRUCTIONS.get(prompt_language, "")
-    system_prompt = SYSTEM_PROMPTS[prompt_language].format(
-        programming_language=PROGRAMMING_LANGUAGE,
-        closing_instruction=closing_instruction,
-    )
+    system_prompt = FORMATTED_SYSTEM_PROMPTS[prompt_language]
 
     async with semaphore:
-        max_retries = 3
-        for attempt in range(max_retries):
+        for attempt in range(MAX_RETRIES):
             try:
                 # Call the OpenAI API
                 response = await client.responses.create(
@@ -74,29 +79,23 @@ async def generate_problem_samples(problem, prompt_language, semaphore):
                 )
                 break  # If successful, exit the retry loop
             # Retryable errors
-            except (APIConnectionError, APITimeoutError, RateLimitError) as e:
+            except RETRYABLE_ERRORS as error:
                 print(
-                    f"Error on attempt {attempt + 1}/{max_retries} for {prompt_id}: {e}"
+                    f"Error on attempt {attempt + 1}/{MAX_RETRIES} for {prompt_id}: {error}"
                 )
-                if attempt == max_retries - 1:
-                    return {
-                        "task_id": prompt_id,
-                        "language": PROGRAMMING_LANGUAGE,
-                        "completion": f"# ERROR: {str(e)}",
-                        "natural_language": prompt_language,
-                        "model": MODEL,
-                    }
-                await asyncio.sleep(2**attempt)  # Exponential backoff
+                if attempt == MAX_RETRIES - 1:
+                    return utils.build_error_result(
+                        prompt_id, PROGRAMMING_LANGUAGE, error, prompt_language, MODEL
+                    )
+                await asyncio.sleep(BACKOFF_BASE**attempt)  # Exponential backoff
             # Non-retryable errors
-            except APIError as e:
-                print(f"API Error for {prompt_id}: {e}")
-                return {
-                    "task_id": prompt_id,
-                    "language": PROGRAMMING_LANGUAGE,
-                    "completion": f"# ERROR: {str(e)}",
-                    "natural_language": prompt_language,
-                    "model": MODEL,
-                }
+            except APIError as error:
+                print(f"API Error for {prompt_id}: {error}")
+                return utils.build_error_result(
+                    prompt_id, PROGRAMMING_LANGUAGE, error, prompt_language, MODEL
+                )
+        else:
+            raise RuntimeError(f"Exhausted retries for {prompt_id}")
 
     code = response.output_text
     if not code:
@@ -105,13 +104,9 @@ async def generate_problem_samples(problem, prompt_language, semaphore):
         code, PROGRAMMING_LANGUAGE, problem["entry_point"]
     )
     code = utils.ensure_closing_braces(problem["prompt"], code, PROGRAMMING_LANGUAGE)
-    return {
-        "task_id": prompt_id,
-        "language": PROGRAMMING_LANGUAGE,
-        "completion": code,
-        "natural_language": prompt_language,
-        "model": MODEL,
-    }
+    return utils.build_result(
+        prompt_id, PROGRAMMING_LANGUAGE, code, prompt_language, MODEL
+    )
 
 
 async def main():
@@ -119,7 +114,7 @@ async def main():
         raise ValueError("PROBLEM_LIMIT must be non-negative")
 
     # Limit concurrent requests
-    semaphore = asyncio.Semaphore(8)
+    semaphore = asyncio.Semaphore(SEMAPHORE_LIMIT)
     tasks = []
     problem_counts = {}
 

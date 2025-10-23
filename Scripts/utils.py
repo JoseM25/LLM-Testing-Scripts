@@ -1,9 +1,10 @@
 # Auxiliary and Helper Functions
 import os
 import re
+from collections import defaultdict
+
 from datasets import load_dataset
 from mxeval.data import write_jsonl
-
 
 # Supported programming languages
 SUPPORTED_LANGUAGES = [
@@ -21,7 +22,7 @@ SUPPORTED_LANGUAGES = [
     "typescript",
 ]
 
-# Languages with brace-based syntax
+# Languages that use braces
 BRACE_LANGUAGES = {
     "csharp",
     "go",
@@ -35,10 +36,28 @@ BRACE_LANGUAGES = {
     "typescript",
 }
 
-# System prompt closing instructions for brace-based languages
+# System prompt templates for each natural language
+SYSTEM_PROMPT_TEMPLATES = {
+    "English": (
+        "You are a {programming_language} coding assistant. "
+        "Continue the function BODY from the given prefix. "
+        "{closing_instruction}"
+        "Do NOT repeat the signature, imports, or add comments."
+    ),
+    "Spanish": (
+        "Eres un asistente de codificación en {programming_language}. "
+        "Continúa el CUERPO de la función desde el prefijo proporcionado. "
+        "{closing_instruction}"
+        "NO repitas la firma, los imports ni agregues comentarios."
+    ),
+}
+
+# Closing instructions per natural language
 CLOSING_INSTRUCTIONS = {
-    "English": "Finish by closing braces you opened inside the function body, but do not close class or namespace braces. ",
-    "Spanish": "Termina cerrando las llaves que abriste dentro del cuerpo de la función, pero no cierres las llaves de clases ni espacios de nombres. ",
+    "English": "Finish by closing braces you opened inside the function body,"
+    " but do not close class or namespace braces. ",
+    "Spanish": "Termina cerrando las llaves que abriste dentro del cuerpo de la función,"
+    " pero no cierres las llaves de clases ni espacios de nombres. ",
 }
 
 # Regex patterns to identify function/method headers per programming language
@@ -57,8 +76,59 @@ HEADER_PATTERNS = {
     "perl": r"(\bsub\s+{name}\b[^\n]*\n)",
 }
 
+# Scala stop markers to identify the end of relevant code
+SCALA_STOP_MARKERS = (
+    "// example",
+    "// test",
+    "println(",
+    "print(",
+    "def main(",
+    "// usage",
+    "// sample",
+)
 
-# Validate programming language
+# Ruby stop markers to identify the end of relevant code
+RUBY_TOKEN_PATTERN = re.compile(
+    r"\b(class|module|def|if|unless|case|begin|while|until|for|do|end)\b"
+)
+# Ruby inline keywords
+RUBY_INLINE_KEYWORDS = {"if", "unless", "while", "until"}
+# Ruby block prefix characters
+RUBY_BLOCK_PREFIX_CHARS = {";", "=", ",", "(", "{", "["}
+
+
+# Get the programming language
+def get_programming_language():
+    return "scala"
+
+
+# Get the natural languages to evaluate
+def get_natural_languages():
+    return ("English", "Spanish")
+
+
+# Get system prompts per natural language
+def get_system_prompts(programming_language):
+    uses_braces = get_uses_braces(programming_language)
+    closing_by_language = (
+        {
+            language: CLOSING_INSTRUCTIONS.get(language, "")
+            for language in get_natural_languages()
+        }
+        if uses_braces
+        else {language: "" for language in get_natural_languages()}
+    )
+    prompts = {}
+    for language in get_natural_languages():
+        template = SYSTEM_PROMPT_TEMPLATES[language]
+        prompts[language] = template.format(
+            programming_language=programming_language,
+            closing_instruction=closing_by_language[language],
+        )
+    return prompts
+
+
+# Validate the programming language
 def validate_language(programming_language):
     if programming_language not in SUPPORTED_LANGUAGES:
         raise ValueError(
@@ -67,186 +137,206 @@ def validate_language(programming_language):
         )
 
 
-# Load HumanEval-XL data files
+# Generate dataset URLs for each natural language
 def get_lang_urls(prog_lang, natural_langs):
     return {
         nat_lang: f"data/{prog_lang}/{nat_lang}.jsonl" for nat_lang in natural_langs
     }
 
 
-# Validate System Prompts
+# Validate system prompts for each natural language
 def system_prompt_validation(natural_languages, system_prompts):
     for nat_lang in natural_languages:
         if nat_lang not in system_prompts:
             raise ValueError(f"Missing system prompt for natural language '{nat_lang}'")
 
 
-# returns a Dataset with features: task_id, prompt, test, entry_point, canonical_solution, ...
+# Load dataset splits for each programming language
 def load_split(lang, lang_urls):
     return load_dataset("json", data_files=lang_urls[lang], split="train")
 
 
-# Strip Markdown-style code fences if present
+# Determine if the programming language uses braces
+def get_uses_braces(programming_language):
+    return programming_language.lower() in BRACE_LANGUAGES
+
+
+# Prepare closing instructions per language
+def get_closing_instructions(natural_languages, uses_braces):
+    closing_instructions_per_language = {
+        language: CLOSING_INSTRUCTIONS.get(language, "") if uses_braces else ""
+        for language in natural_languages
+    }
+    return closing_instructions_per_language
+
+
+# Format system prompts with programming language and closing instructions
+def get_formatted_system_prompts(
+    natural_languages,
+    system_prompts,
+    programming_language,
+    closing_instructions_per_language,
+):
+    formatted_system_prompts = {
+        language: system_prompts[language].format(
+            programming_language=programming_language,
+            closing_instruction=closing_instructions_per_language[language],
+        )
+        for language in natural_languages
+    }
+    return formatted_system_prompts
+
+
+# Build result dictionary
+def build_result(prompt_id, programming_language, completion, prompt_language, model):
+    return {
+        "task_id": prompt_id,
+        "language": programming_language,
+        "completion": completion,
+        "natural_language": prompt_language,
+        "model": model,
+    }
+
+
+# Build error result dictionary
+def build_error_result(prompt_id, programming_language, error, prompt_language, model):
+    return build_result(
+        prompt_id,
+        programming_language,
+        f"# ERROR: {str(error)}",
+        prompt_language,
+        model,
+    )
+
+
+# Strip Markdown code fences from the code snippet
 def strip_code_fences(code, programming_language):
-    # Try language-specific fence first, then generic
-    pattern_with_newline = rf"```(?:{programming_language})?\s*\n(.*?)```"
-    match = re.search(pattern_with_newline, code, flags=re.S | re.I)
-    if not match:
-        fallback_pattern = rf"```(?:{programming_language})?\s*(.*?)```"
-        match = re.search(fallback_pattern, code, flags=re.S | re.I)
-    if match:
-        content = match.group(1)
+    patterns = (
+        rf"```(?:{programming_language})?\s*\n(.*?)```",
+        rf"```(?:{programming_language})?\s*(.*?)```",
+    )
+    for pattern in patterns:
+        match = re.search(pattern, code, flags=re.S | re.I)
+        if match:
+            content = match.group(1)
+            break
     else:
         content = code
     content = re.sub(r"^\s*(?:\r?\n)+", "", content)
     return content.rstrip()
 
 
-# Remove example usage and test code from Scala completions
+# Clean Scala completion by removing extra content
 def clean_scala_completion(code):
-    lines = code.split("\n")
-    cleaned_lines = []
-    open_depth = 1  # Function body opened in prompt
-
-    for line in lines:
+    lines = []
+    open_depth = 1
+    for line in code.splitlines():
         stripped = line.strip()
-
-        # Stop if we see example usage, test code, or comments about examples
-        if any(
-            keyword in stripped.lower()
-            for keyword in [
-                "// example",
-                "// test",
-                "println(",
-                "print(",
-                "def main(",
-                "// usage",
-                "// sample",
-            ]
-        ):
-            # Stop processing here - everything after is example code
+        lower = stripped.lower()
+        if any(marker in lower for marker in SCALA_STOP_MARKERS):
             break
 
-        cleaned_lines.append(line)
+        lines.append(line)
         open_depth += line.count("{") - line.count("}")
         if open_depth <= 0:
             break
 
-    return "\n".join(cleaned_lines)
+    return "\n".join(lines)
 
 
-# Drop repeated function header from solution if present
+# Remove repeated function headers from the code snippet if present
 def drop_repeated_header(raw, programming_language, entry_point):
     code = strip_code_fences(raw, programming_language)
 
-    # Special handling for Scala to remove example code
     if programming_language.lower() == "scala":
         code = clean_scala_completion(code)
 
-    pat = HEADER_PATTERNS.get(programming_language.lower())
-    if pat:
-        pat = pat.replace("{name}", re.escape(entry_point))
-        m = re.search(pat, code, flags=re.I | re.S)
-        if m:
-            body = code[m.end() :]
-            body = re.sub(r"^\s*(?:\r?\n)+", "", body)
-            return body
-    return code
+    pattern = HEADER_PATTERNS.get(programming_language.lower())
+    if not pattern:
+        return code
+
+    match = re.search(
+        pattern.replace("{name}", re.escape(entry_point)),
+        code,
+        flags=re.I | re.S,
+    )
+    if not match:
+        return code
+
+    body = code[match.end() :]
+    body = re.sub(r"^\s*(?:\r?\n)+", "", body)
+    return body
 
 
-# Ruby specific function to collect unclosed indents
+# Collect unclosed Ruby indents from code snippet if present
 def collect_unclosed_ruby_indents(prompt, code):
     combined_lines = f"{prompt}\n{code}".splitlines()
-    token_pattern = re.compile(
-        r"\b(class|module|def|if|unless|case|begin|while|until|for|do|end)\b"
-    )
-    inline_keywords = {"if", "unless", "while", "until"}
-    block_prefix_chars = {";", "=", ",", "(", "{", "["}
     stack = []
     for raw_line in combined_lines:
         sanitized_line = raw_line.split("#", 1)[0]
         if not sanitized_line.strip():
             continue
         indent = raw_line[: len(raw_line) - len(raw_line.lstrip(" \t"))]
-        for match in token_pattern.finditer(sanitized_line):
+        for match in RUBY_TOKEN_PATTERN.finditer(sanitized_line):
             token = match.group(1)
             if token == "end":
                 if stack:
                     stack.pop()
                 continue
-            if token in inline_keywords:
+            if token in RUBY_INLINE_KEYWORDS:
                 prefix = sanitized_line[: match.start()].rstrip()
                 last_char = prefix[-1:] if prefix else ""
-                if prefix and last_char not in block_prefix_chars:
+                if prefix and last_char not in RUBY_BLOCK_PREFIX_CHARS:
                     continue
             stack.append(indent)
     return stack
 
 
-# Balance braces in the completion to match what is needed
-def balance_braces(prompt, completion, language):
-    if language.lower() not in BRACE_LANGUAGES:
-        return completion
+# Adjust brace balance in the code snippet if needed
+def adjust_brace_balance(text, deficit, allow_leading_newline):
+    if deficit == 0:
+        return text
 
-    # For brace languages the prompt ends with "def functionName(...) = {"
-    # Need to close brace, but not outer object/class braces
+    trimmed = text.rstrip()
 
-    # Count net braces from prompt and completion to understand deficit
-    prompt_open = prompt.count("{")
-    prompt_close = prompt.count("}")
-    completion_open = completion.count("{")
-    completion_close = completion.count("}")
+    if deficit > 0:
+        if trimmed:
+            if not trimmed.endswith("\n"):
+                trimmed += "\n"
+        elif allow_leading_newline:
+            trimmed = "\n"
+        return trimmed + "}\n" * deficit
 
-    # Positive needed_close means we must append that many closing braces
-    needed_close = (prompt_open + completion_open) - (prompt_close + completion_close)
-
-    if needed_close > 0:
-        completion = completion.rstrip() + "\n" + ("}\n" * needed_close)
-    elif needed_close < 0:
-        # Too many braces, remove extras
-        braces_to_remove = abs(needed_close)
-        completion = completion.rstrip()
-        while braces_to_remove > 0 and completion.endswith("}"):
-            completion = completion[:-1].rstrip()
-            braces_to_remove -= 1
-        if completion:
-            completion += "\n"
-
-    return completion
-
-
-# C# only function body closure
-def ensure_csharp_body_closure(completion):
-    open_braces = completion.count("{")
-    close_braces = completion.count("}")
-    # C# prompts provide namespace/class braces; completions should net one extra closing brace
-    diff = open_braces - close_braces + 1
-    if diff == 0:
-        return completion
-
-    trimmed = completion.rstrip()
-
-    if diff > 0:
-        if trimmed and not trimmed.endswith("\n"):
-            trimmed += "\n"
-        trimmed += "}\n" * diff
-        return trimmed
-
-    # diff < 0 → remove surplus trailing braces
-    braces_to_remove = abs(diff)
-    while braces_to_remove > 0:
-        trimmed = trimmed.rstrip()
-        if not trimmed.endswith("}"):
-            break
-        trimmed = trimmed[:-1]
+    braces_to_remove = -deficit
+    while braces_to_remove > 0 and trimmed.endswith("}"):
+        trimmed = trimmed[:-1].rstrip()
         braces_to_remove -= 1
-    trimmed = trimmed.rstrip()
+
     if trimmed and not trimmed.endswith("\n"):
         trimmed += "\n"
     return trimmed
 
 
-# Ensure closing braces for brace-based languages
+# Balance braces in the code snippet based on the prompt if needed
+def balance_braces(prompt, completion, language):
+    if language.lower() not in BRACE_LANGUAGES:
+        return completion
+
+    needed_close = (prompt.count("{") + completion.count("{")) - (
+        prompt.count("}") + completion.count("}")
+    )
+    return adjust_brace_balance(completion, needed_close, allow_leading_newline=True)
+
+
+# Ensure C# function body closure by balancing braces if needed
+def ensure_csharp_body_closure(completion):
+    open_braces = completion.count("{")
+    close_braces = completion.count("}")
+    diff = open_braces - close_braces + 1
+    return adjust_brace_balance(completion, diff, allow_leading_newline=False)
+
+
+# Ensure closing braces or end statements in the code snippet based on the programming language if needed
 def ensure_closing_braces(prompt, code, prog_lang):
     lang = prog_lang.lower()
     if lang == "scala":
@@ -268,14 +358,13 @@ def ensure_closing_braces(prompt, code, prog_lang):
     return code
 
 
-# Extract completion text without stripping indentation. Raw text (Gemini- only)
+# Extract completion text from the response object (Gemini)
 def extract_completion_text(response):
     candidates = getattr(response, "candidates", None)
     if not candidates:
         return getattr(response, "text", "")
 
-    first_candidate = candidates[0]
-    content = getattr(first_candidate, "content", None)
+    content = getattr(candidates[0], "content", None)
     if not content:
         return getattr(response, "text", "")
 
@@ -286,49 +375,42 @@ def extract_completion_text(response):
         if text:
             collected.append(text)
 
-    if collected:
-        return "".join(collected)
-
-    return getattr(response, "text", "")
+    return "".join(collected) if collected else getattr(response, "text", "")
 
 
-# Restore leading indentation in the first non-empty line of code (Gemini - Python Only)
+# Restore leading indentation in the code snippet if missing (Gemini - Python)
 def restore_leading_indent(code, fallback_indent="    "):
     ends_with_newline = code.endswith("\n")
 
     lines = code.splitlines()
-    indent_candidates = []
-    for line in lines:
-        stripped = line.lstrip()
-        if not stripped:
-            continue
-        prefix = line[: len(line) - len(stripped)]
-        if prefix:
-            indent_candidates.append(prefix)
-
+    indent_candidates = [
+        line[: len(line) - len(line.lstrip())]
+        for line in lines
+        if line.strip() and line[: len(line) - len(line.lstrip())]
+    ]
     indent = min(indent_candidates, key=len) if indent_candidates else fallback_indent
 
     for idx, line in enumerate(lines):
         if line.strip():
-            existing_prefix_len = len(line) - len(line.lstrip())
-            if existing_prefix_len == 0 and indent:
+            if len(line) - len(line.lstrip()) == 0 and indent:
                 lines[idx] = indent + line.lstrip()
             break
+
     rebuilt = "\n".join(lines)
     if ends_with_newline:
         rebuilt += "\n"
     return rebuilt
 
 
-# Generate and save samples to JSONL files
+# Generate and save samples to JSONL files organized by model, programming language, and natural language
 def generate_and_save_samples(
     samples, natural_language, model, programming_language, problem_counts
 ):
     os.makedirs("results/samples", exist_ok=True)
-    samples_by_language = {}
+    samples_by_language = defaultdict(list)
     for sample in samples:
-        lang = sample["natural_language"]
-        samples_by_language.setdefault(lang, []).append(sample)
+        samples_by_language[sample["natural_language"]].append(sample)
+
     for prompt_language in natural_language:
         lang_samples = samples_by_language.get(prompt_language, [])
         output_file = (

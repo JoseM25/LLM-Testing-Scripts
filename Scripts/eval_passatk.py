@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 from datetime import datetime
 from collections import Counter
+from typing import Dict, Any
 from mxeval.evaluation import evaluate_functional_correctness as eval_fc
 from mxeval.data import stream_jsonl
 
@@ -20,47 +21,58 @@ N_WORKERS = 8
 CSV_OUT = "results/results.csv"
 PROBLEM_LIMIT = None  # Set to None to use all problems
 
+# Constants
+PASS_KEY = f"pass@{K}"
+CSV_COLUMNS = [
+    "timestamp",
+    "k",
+    "n",
+    "natural language",
+    "programming language",
+    PASS_KEY,
+    "model",
+]
 
+
+# Most common helper
+def most_common(counter, default):
+    return counter.most_common(1)[0][0] if counter else default
+
+
+# Extract metadata from samples file
 def get_samples_metadata():
-    natural_languages = []
-    programming_languages = []
-    models = []
+    counters = {
+        "natural_language": Counter(),
+        "programming_language": Counter(),
+        "model": Counter(),
+    }
     task_counts = Counter()
 
     with open(SAMPLES_FILE, "r", encoding="utf-8") as f:
         for line in f:
             sample = json.loads(line)
-            natural_languages.append(sample.get("natural_language", "Unknown"))
-            programming_languages.append(sample.get("language", "Unknown"))
-            models.append(sample.get("model", "Unknown"))
+            counters["natural_language"].update(
+                [sample.get("natural_language", "Unknown")]
+            )
+            counters["programming_language"].update([sample.get("language", "Unknown")])
+            counters["model"].update([sample.get("model", "Unknown")])
+            task_counts.update([sample.get("task_id", "unknown")])
 
-            task_counts[sample.get("task_id", "unknown")] += 1
-
-    # Get most common natural language
-    natural_language = (
-        Counter(natural_languages).most_common(1)[0][0]
-        if natural_languages
-        else "Unknown"
-    )
-
-    # Get most common programming language
-    programming_language = (
-        Counter(programming_languages).most_common(1)[0][0]
-        if programming_languages
-        else "Unknown"
-    )
-    # Get most common model
-    model = Counter(models).most_common(1)[0][0] if models else "Unknown"
-    # Get N as the count for the most common task
-    n = task_counts.most_common(1)[0][1] if task_counts else 0
-
-    return n, natural_language, programming_language, model
+        return {
+            "n": task_counts.most_common(1)[0][1] if task_counts else 0,
+            "natural_language": most_common(counters["natural_language"], "Unknown"),
+            "programming_language": most_common(
+                counters["programming_language"], "Unknown"
+            ),
+            "model": most_common(counters["model"], "Unknown"),
+        }
 
 
-def load_problem_subset(limit: int):
+# Load a subset of problems based on limit
+def load_problem_subset(limit):
     if limit == 0:
         raise ValueError("PROBLEM_LIMIT must be greater than zero when set.")
-    problems = {}
+    problems: Dict[str, Any] = {}
     for idx, problem in enumerate(stream_jsonl(PROBLEM_FILE)):
         if idx >= limit:
             break
@@ -72,6 +84,12 @@ def load_problem_subset(limit: int):
     return problems
 
 
+# Resolve problem source based on limit
+def resolve_problem_source():
+    return PROBLEM_FILE if PROBLEM_LIMIT is None else load_problem_subset(PROBLEM_LIMIT)
+
+
+# Calculate evaluation metrics (pass@k)
 def calculate_metrics():
     samples_path = Path(SAMPLES_FILE).resolve()
     if not samples_path.exists():
@@ -81,11 +99,9 @@ def calculate_metrics():
         raise ValueError("PROBLEM_LIMIT must be non-negative")
 
     # Get metadata from samples file
-    n, natural_language, programming_language, model = get_samples_metadata()
+    metadata = get_samples_metadata()
 
-    problem_source = (
-        PROBLEM_FILE if PROBLEM_LIMIT is None else load_problem_subset(PROBLEM_LIMIT)
-    )
+    problem_source = resolve_problem_source()
 
     metrics = (
         eval_fc(
@@ -98,55 +114,41 @@ def calculate_metrics():
         or {}
     )
 
-    return metrics, n, natural_language, programming_language, model
+    return metrics, metadata
 
 
-def write_results_to_csv(metrics, n, natural_language, programming_language, model):
-    key = f"pass@{K}"
+# Write results to CSV file
+def write_results_to_csv(metrics, metadata):
     # Check if metric is missing (n < k case)
-    if key not in metrics or metrics[key] is None or metrics[key] == "":
-        value = "Error: N cannot be less than K"
-    else:
-        value = metrics[key]
+    value = metrics.get(PASS_KEY) or "Error: N cannot be less than K"
 
     row = {
         "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "k": K,
-        "n": n,
-        "natural language": natural_language,
-        "programming language": programming_language,
-        key: value,
-        "model": model,
+        "n": metadata["n"],
+        "natural language": metadata["natural_language"],
+        "programming language": metadata["programming_language"],
+        PASS_KEY: value,
+        "model": metadata["model"],
     }
 
     write_header = not Path(CSV_OUT).exists()
     with open(CSV_OUT, "a", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(
-            f,
-            fieldnames=[
-                "timestamp",
-                "k",
-                "n",
-                "natural language",
-                "programming language",
-                key,
-                "model",
-            ],
-        )
+        w = csv.DictWriter(f, fieldnames=CSV_COLUMNS)
         if write_header:
             w.writeheader()
         w.writerow(row)
 
     print(
-        f"OK → {CSV_OUT}  {key}={row[key]} "
-        f"(K={K}, N={n}, Natural_Language={natural_language}, "
-        f"Programming_Language={programming_language}, Model={model})"
+        f"OK → {CSV_OUT}  {PASS_KEY}={row[PASS_KEY]} "
+        f"(K={K}, N={metadata['n']}, Natural_Language={metadata['natural_language']}, "
+        f"Programming_Language={metadata['programming_language']}, Model={metadata['model']})"
     )
 
 
 def main():
-    metrics, n, natural_language, programming_language, model = calculate_metrics()
-    write_results_to_csv(metrics, n, natural_language, programming_language, model)
+    metrics, metadata = calculate_metrics()
+    write_results_to_csv(metrics, metadata)
 
 
 if __name__ == "__main__":
