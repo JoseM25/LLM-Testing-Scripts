@@ -37,8 +37,8 @@ BRACE_LANGUAGES = {
 
 # System prompt closing instructions for brace-based languages
 CLOSING_INSTRUCTIONS = {
-    "English": "Finish by closing any remaining braces for the function and enclosing scopes. ",
-    "Spanish": "Termina cerrando las llaves restantes de la función y de los ámbitos que la contienen. ",
+    "English": "Finish by closing braces you opened inside the function body, but do not close class or namespace braces. ",
+    "Spanish": "Termina cerrando las llaves que abriste dentro del cuerpo de la función, pero no cierres las llaves de clases ni espacios de nombres. ",
 }
 
 # Regex patterns to identify function/method headers per programming language
@@ -215,11 +215,44 @@ def balance_braces(prompt, completion, language):
     return completion
 
 
+# C# only function body closure
+def ensure_csharp_body_closure(completion):
+    open_braces = completion.count("{")
+    close_braces = completion.count("}")
+    # C# prompts provide namespace/class braces; completions should net one extra closing brace
+    diff = open_braces - close_braces + 1
+    if diff == 0:
+        return completion
+
+    trimmed = completion.rstrip()
+
+    if diff > 0:
+        if trimmed and not trimmed.endswith("\n"):
+            trimmed += "\n"
+        trimmed += "}\n" * diff
+        return trimmed
+
+    # diff < 0 → remove surplus trailing braces
+    braces_to_remove = abs(diff)
+    while braces_to_remove > 0:
+        trimmed = trimmed.rstrip()
+        if not trimmed.endswith("}"):
+            break
+        trimmed = trimmed[:-1]
+        braces_to_remove -= 1
+    trimmed = trimmed.rstrip()
+    if trimmed and not trimmed.endswith("\n"):
+        trimmed += "\n"
+    return trimmed
+
+
 # Ensure closing braces for brace-based languages
 def ensure_closing_braces(prompt, code, prog_lang):
     lang = prog_lang.lower()
     if lang == "scala":
         return code
+    if lang == "csharp":
+        return ensure_csharp_body_closure(code)
     if lang in BRACE_LANGUAGES:
         return balance_braces(prompt, code, lang)
     if lang == "ruby":
