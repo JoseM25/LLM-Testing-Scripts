@@ -228,7 +228,22 @@ def clean_scala_completion(code):
         if open_depth <= 0:
             break
 
-    return "\n".join(lines)
+    cleaned = "\n".join(lines)
+    split_lines = cleaned.splitlines()
+    removed_leading_brace = False
+    for idx, raw_line in enumerate(split_lines):
+        if raw_line.strip():
+            if raw_line.strip() == "{":
+                split_lines.pop(idx)
+                removed_leading_brace = True
+            break
+
+    cleaned = "\n".join(split_lines)
+    deficit = open_depth - (1 if removed_leading_brace else 0)
+    if deficit > 0:
+        cleaned = adjust_brace_balance(cleaned, deficit, allow_leading_newline=False)
+
+    return cleaned
 
 
 # Remove repeated function headers from the code snippet if present
@@ -323,7 +338,7 @@ def ensure_csharp_body_closure(completion):
     return adjust_brace_balance(completion, diff, allow_leading_newline=False)
 
 
-# Ensure closing braces or end statements in the code snippet based on the programming language if needed
+# Ensure closing braces or end statements in the code snippet if needed
 def ensure_closing_braces(prompt, code, prog_lang):
     lang = prog_lang.lower()
     if lang == "scala":
@@ -389,7 +404,7 @@ def restore_leading_indent(code, fallback_indent="    "):
     return rebuilt
 
 
-# Generate and save samples to JSONL files organized by model, programming language, and natural language
+# Generate and save samples to JSONL files organized by model, PL, and NL
 def generate_and_save_samples(
     samples, natural_language, model, programming_language, problem_counts
 ):

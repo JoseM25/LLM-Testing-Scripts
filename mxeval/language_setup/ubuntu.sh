@@ -72,7 +72,7 @@ sudo apt install software-properties-common ca-certificates lsb-release apt-tran
 sudo add-apt-repository ppa:ondrej/php
 sudo apt update
 sudo apt install php8.0
-apt install -y php8.0-mysql php8.0-common php8.0-curl php8.0-mbstring php8.0-gd php8.0-bcmath php8.0-xml php8.0-fpm php8.0-intl php8.0-zip php-pear
+sudo apt install -y php8.0-mysql php8.0-common php8.0-curl php8.0-mbstring php8.0-gd php8.0-bcmath php8.0-xml php8.0-fpm php8.0-intl php8.0-zip php-pear
 
 
 printf "%100s" " " | tr ' ' '-'
@@ -90,7 +90,7 @@ echo "setting up Ruby "
 printf "%100s" " " | tr ' ' '-'
 echo ""
 sudo apt update
-sudo apt install git curl libssl-dev libreadline-dev zlib1g-dev autoconf bison build-essential        libyaml-dev libreadline-dev libncurses5-dev libffi-dev libgdbm-dev
+sudo apt install git curl libssl-dev libreadline-dev zlib1g-dev autoconf bison build-essential libyaml-dev libreadline-dev libncurses5-dev libffi-dev libgdbm-dev
 curl -fsSL https://github.com/rbenv/rbenv-installer/raw/HEAD/bin/rbenv-installer | bash
 echo 'export PATH="$HOME/.rbenv/bin:$PATH"' >> ~/.bashrc
 echo 'eval "$(rbenv init -)"' >> ~/.bashrc
@@ -113,10 +113,11 @@ echo ""
 echo "setting up Swift "
 printf "%100s" " " | tr ' ' '-'
 echo ""
-swift_release="swift-5.10.1-RELEASE-ubuntu24.04.tar.gz"
-wget "https://download.swift.org/swift-5.10.1-release/ubuntu2404/swift-5.10.1-RELEASE/$swift_release" && sudo tar -xzf $swift_release -C /usr/local && sudo rm $swift_release
-export PATH="${PATH}:/usr/local/swift-5.10.1-RELEASE-ubuntu24.04/usr/bin"
-echo 'export PATH="${PATH}:/usr/local/swift-5.10.1-RELEASE-ubuntu24.04/usr/bin"' >> ~/.bashrc
+swift_release="swift-5.10.1-RELEASE-ubuntu22.04.tar.gz"
+swift_release_url="https://download.swift.org/swift-5.10.1-release/ubuntu2204/swift-5.10.1-RELEASE/${swift_release}"
+sudo wget "$swift_release_url" && sudo tar -xzf "$swift_release" -C /usr/local && sudo rm "$swift_release"
+export PATH="${PATH}:/usr/local/swift-5.10.1-RELEASE-ubuntu22.04/usr/bin"
+echo 'export PATH="${PATH}:/usr/local/swift-5.10.1-RELEASE-ubuntu22.04/usr/bin:/usr/local/go/bin"' >> ~/.bashrc
 
 
 printf "%100s" " " | tr ' ' '-'
@@ -132,4 +133,3 @@ echo ""
 echo 'Installation complete. Please start a new terminal session for changes to take place.'
 printf "%100s" " " | tr ' ' '-'
 echo ""
-
