@@ -65,14 +65,14 @@ HEADER_PATTERNS = {
     "python": r"(def\s+{name}\s*\([^)]*\):\s*\n)",
     "java": r"([^\n]*\b{name}\s*\([^)]*\)\s*\{\s*\n?)",
     "javascript": r"((?:function\s+{name}\s*\(|{name}\s*=\s*\([^)]*\)\s*=>\s*\{))",
-    "typescript": r"((?:function\s+{name}\s*\(|{name}\s*=\s*\([^)]*\)\s*=>\s*\{))",
+    "typescript": r"((?:function\s+{name}\s*\([^)]*\)\s*(?::\s*.*?(?=\s*\{\s*\n?))?\s*\{\s*\n?)|(?:{name}\s*=\s*\([^)]*\)\s*(?::\s*.*?(?=\s*=>\s*\{))?\s*=>\s*\{))",
     "csharp": r"([^\n]*\b{name}\s*\([^)]*\)\s*\{\s*\n?)",
     "go": r"(\bfunc\s+{name}\s*\([^)]*\)\s*\{\s*\n?)",
-    "kotlin": r"(\bfun\s+{name}\s*\([^)]*\)\s*\{\s*\n?)",
+    "kotlin": r"(\bfun\s+{name}\s*\([^)]*\)\s*(?::\s*.*?(?=\s*\{))?\s*\{\s*\n?)",
     "php": r"(\bfunction\s+{name}\s*\([^)]*\)\s*\{\s*\n?)",
     "ruby": r"(\bdef\s+{name}\b[^\n]*\n)",
-    "scala": r"(\bdef\s+{name}\s*\([^)]*\)\s*=\s*\{\s*\n?)",
-    "swift": r"(\bfunc\s+{name}\s*\([^)]*\)\s*\{\s*\n?)",
+    "scala": r"(\bdef\s+{name}\s*\([^)]*\)\s*(?::\s*.*?(?=\s*=\s*\{))?\s*=\s*\{\s*\n?)",
+    "swift": r"(\bfunc\s+{name}\s*\([^)]*\)\s*(?:->\s*.*?(?=\s*\{))?\s*\{\s*\n?)",
     "perl": r"(\bsub\s+{name}\b[^\n]*\n)",
 }
 
@@ -107,25 +107,12 @@ def get_natural_languages():
     return ("English", "Spanish")
 
 
-# Get system prompts per natural language
-def get_system_prompts(programming_language):
-    uses_braces = get_uses_braces(programming_language)
-    closing_by_language = (
-        {
-            language: CLOSING_INSTRUCTIONS.get(language, "")
-            for language in get_natural_languages()
-        }
-        if uses_braces
-        else {language: "" for language in get_natural_languages()}
-    )
-    prompts = {}
-    for language in get_natural_languages():
-        template = SYSTEM_PROMPT_TEMPLATES[language]
-        prompts[language] = template.format(
-            programming_language=programming_language,
-            closing_instruction=closing_by_language[language],
-        )
-    return prompts
+# Get system prompt templates per natural language
+def get_system_prompts():
+    return {
+        language: SYSTEM_PROMPT_TEMPLATES[language]
+        for language in get_natural_languages()
+    }
 
 
 # Validate the programming language

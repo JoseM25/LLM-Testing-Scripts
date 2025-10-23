@@ -22,7 +22,7 @@ PROGRAMMING_LANGUAGE = utils.get_programming_language()
 # Natural Languages to Evaluate
 NATURAL_LANGUAGES = utils.get_natural_languages()
 # Hard-coded system prompts per natural language
-SYSTEM_PROMPTS = utils.get_system_prompts(PROGRAMMING_LANGUAGE)
+SYSTEM_PROMPTS = utils.get_system_prompts()
 # Number of samples per prompt
 N = 1
 # Model to use
