@@ -1,4 +1,4 @@
 model,requests,input tokens,output tokens,$
 gpt-5,2239,507429,2588564,24.45
-gemini-2.5-pro,2081,496700,not disclosed,64.59
+gemini-2.5-pro,2081,496700,~6396913,64.59
 deepseek-reasoner,2720,614728,992863,0.52
