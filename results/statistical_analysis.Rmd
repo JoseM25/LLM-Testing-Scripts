@@ -1,0 +1,63 @@
+---
+title: "IA"
+output: html_document
+editor_options: 
+  chunk_output_type: console
+---
+
+```{r}
+base=read.csv("SrcLLM.csv",sep=";")
+base$id=factor(base$id)
+base$language=factor(base$language)
+base$natural_language=factor(base$natural_language)
+base$model=factor(base$model)
+base$passed=factor(base$passed)
+```
+
+
+```{r}
+library(lattice)
+xyplot(res~language|natural_language,groups=model,type="a",data=base,auto.key = T)
+
+xyplot(res~natural_language,groups=model,type="a",data=base,auto.key = T)
+xyplot(res~language,groups=model,type="a",data=base,auto.key = T)
+xyplot(res~language,groups=natural_language,type="a",data=base,auto.key = T)
+```
+
+```{r}
+library(lme4)
+mod=glmer(passed~language+natural_language+model+
+            natural_language:model+(1|id),family=binomial,data=base)
+mod1=glmer(passed~language+natural_language+model+(1|id),family=binomial,data=base)
+
+anova(mod,mod1)
+
+# Va ganando mod1
+
+mod2=glmer(passed~language+model+(1|id),family=binomial,data=base)
+mod3=glmer(passed~language+natural_language+(1|id),family=binomial,data=base)
+mod4=glmer(passed~natural_language+model+(1|id),family=binomial,data=base)
+anova(mod1,mod2)  # no hay diferencias entre inglés y español
+anova(mod1,mod3)   # hay diferencias entre los modelos
+anova(mod1,mod4)   # hay diferencias entre lenguajes
+
+
+library(emmeans)
+dif=emmeans(mod1,pairwise~model,adjust="bonferroni")
+dif$contrasts
+
+exp(0.801)
+exp(1.274)
+exp(0.473)
+
+dif1=emmeans(mod1,pairwise~language,adjust="bonferroni")
+dif1$contrasts
+
+dif2=emmeans(mod1,pairwise~natural_language,adjust="bonferroni")
+dif2$contrasts
+
+exp(0.166)
+
+```
+
+
